@@ -36,7 +36,7 @@ All screenshots are from the game itself, captured by its built-in play-through 
 
 ![The pause menu with the controls and settings](docs/screenshots/screen_pause.png)
 
-*The pause menu lists the controls and settings for volume, camera sensitivity, text size and HUD size.*
+*The pause menu lists the controls and settings for volume, look speed, camera effects and text size.*
 
 ---
 
@@ -68,9 +68,7 @@ To make a standalone Windows build, choose **Mars → Build Survival Game** in U
 | --- | --- |
 | WASD / mouse | Walk / look |
 | Shift / Space | Sprint / jump |
-| Scroll | Camera zoom (first or third person) |
-| Ctrl | Shift lock on / off |
-| 1–3 | Choose a tool |
+| 1–3 or scroll | Choose a tool |
 | Left click / R | Use the tool / next seed |
 | E | Pick up, use or harvest; get in or out of the rover |
 | Q / B | Put the selected tool back / put all tools back |
