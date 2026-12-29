@@ -12,7 +12,7 @@ The three original concept boards below define the shared look. The online packs
 
 **Use this for:** the overall scene, exploration routes, habitat silhouettes, terrain shapes, and lighting.
 
-- Broad triangulated slopes and crater rims make the landscape readable from a distance. Scatter chunky icosphere rocks with a few large faces.
+- Broad triangulated slopes and crater rims make the landscape readable from a distance. Scattered rocks are the exception to the flat shading: realistic dusty basalt, sculpted in `tools/blender/mars_rocks.py`.
 - Build the base from short octagonal modules and simple connecting tunnels. Keep the shelter low and partly covered by a terracotta berm.
 - Keep solar panels broad and dark purple so the energy infrastructure is easy to identify.
 - Use the astronaut, rover, and survey beacon to establish scale and suggest an exploration route.

@@ -108,7 +108,7 @@ Files, all under `My project/Assets/`:
 | `Scripts/World/MarsChunkMeshJob.cs` | Worker-thread mesh builder |
 | `Scripts/World/MarsHeightmap.cs` | Sample, metre, Unity-unit, and latitude/longitude conversions |
 | `Scripts/World/MarsTerrainConfig.cs` | Settings asset: scale, chunk size, detail distances, materials, rocks |
-| `Scripts/World/MarsRockBuilder.cs` | Seeded rock scatter |
+| `Scripts/World/MarsRockBuilder.cs` | Seeded rock scatter; the shapes and textures in `Resources/Rocks` come from `tools/blender/mars_rocks.py`, drawn by `Resources/Shaders/Rock.shader` |
 | `Scripts/World/MarsPalette.cs` | The eight palette colours and the matte material recipe |
 | `Scripts/World/MarsTerrainDataOverlay.cs` | F3 data panel |
 | `Scripts/World/MarsTerrainFlyCamera.cs` | Temporary inspection camera |

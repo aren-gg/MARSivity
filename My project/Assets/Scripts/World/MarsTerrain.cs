@@ -830,17 +830,13 @@ namespace MarsSurvival.World
             flatColor = config.flatMaterial != null ? config.flatMaterial.color : MarsPalette.DustyRose;
             groundMaterial = new Material(Shader.Find("Mars/DistantGround")) { name = "Distant ground", hideFlags = HideFlags.DontSave };
             ownedMaterials.Add(groundMaterial);
-            rockMaterial = config.rockMaterial != null ? config.rockMaterial : CreateSolidMaterial("Rock Basalt", MarsPalette.RockBasalt);
-        }
-
-        private Material CreateSolidMaterial(string materialName, Color color)
-        {
-            // Fallback for scenes without material assets. Builds should assign assets in
-            // the config so the shader is guaranteed to be included.
-            Material material = MarsPalette.CreateMatteMaterial(materialName, color);
-            material.hideFlags = HideFlags.DontSave;
-            ownedMaterials.Add(material);
-            return material;
+            rockMaterial = config.rockMaterial;
+            if (rockMaterial == null)
+            {
+                rockMaterial = MarsRockBuilder.CreateMaterial("Rock Basalt");
+                rockMaterial.hideFlags = HideFlags.DontSave;
+                ownedMaterials.Add(rockMaterial);
+            }
         }
 
         // ------------------------------------------------------------------ rocks
@@ -945,7 +941,7 @@ namespace MarsSurvival.World
 
             stats.rocks += tile.rockCount;
             stats.rockTiles++;
-            stats.rockMeshBytes += (long)tile.rockCount * MarsRockBuilder.BytesPerRock;
+            stats.rockMeshBytes += MarsRockBuilder.Bytes(tile.mesh);
             return tile;
         }
 
@@ -953,7 +949,7 @@ namespace MarsSurvival.World
         {
             stats.rocks -= tile.rockCount;
             stats.rockTiles--;
-            stats.rockMeshBytes -= (long)tile.rockCount * MarsRockBuilder.BytesPerRock;
+            stats.rockMeshBytes -= MarsRockBuilder.Bytes(tile.mesh);
             tile.rockCount = 0;
             // Free the rock mesh now; the object is kept for reuse.
             tile.gameObject.GetComponent<MeshFilter>().sharedMesh = null;
@@ -972,7 +968,7 @@ namespace MarsSurvival.World
             {
                 stats.rocks -= tile.rockCount;
                 stats.rockTiles--;
-                stats.rockMeshBytes -= (long)tile.rockCount * MarsRockBuilder.BytesPerRock;
+                stats.rockMeshBytes -= MarsRockBuilder.Bytes(tile.mesh);
             }
             SafeDestroy(tile.mesh);
             SafeDestroy(tile.solid);

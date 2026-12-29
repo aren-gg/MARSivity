@@ -124,7 +124,12 @@ namespace MarsSurvival.World.EditorTools
             // Dusty rose sits closer to terracotta than clay sand does, so flat ground reads as
             // a soft variation rather than pale patches. Terrain_ClaySand is kept for paths.
             config.flatMaterial = GetOrCreateMaterial("Terrain_DustyRose", MarsPalette.DustyRose);
-            config.rockMaterial = GetOrCreateMaterial("Rock_Basalt", MarsPalette.RockBasalt);
+            config.rockMaterial = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/Rock_Basalt.mat");
+            if (config.rockMaterial == null)
+            {
+                config.rockMaterial = MarsRockBuilder.CreateMaterial("Rock_Basalt");
+                AssetDatabase.CreateAsset(config.rockMaterial, MaterialFolder + "/Rock_Basalt.mat");
+            }
             if (AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/Terrain_ClaySand.mat") != null)
             {
                 GetOrCreateMaterial("Terrain_ClaySand", MarsPalette.ClaySand); // converts it too
