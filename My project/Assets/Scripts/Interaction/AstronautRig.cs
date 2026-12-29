@@ -7,18 +7,15 @@ using UnityEngine.Rendering;
 namespace MarsSurvival.Interaction
 {
     /// <summary>
-    /// The playable astronaut: NASA's public astronaut model, detailed in Blender with its helmet
-    /// sealed and the gold visor down (tools/blender/astronaut_nasa.py, Resources/Astronaut/Astronaut).
+    /// The playable astronaut: a pressure suit built the way a real one is, from a hard upper torso, bellows and
+    /// rotating bearings (tools/blender/astronaut_suit.py, Resources/Astronaut/Astronaut), as one skinned mesh.
     /// The helmet never comes off.
     ///
-    /// Motion is real motion capture (CMU Graphics Lab Motion Capture Database) for idle, walk,
-    /// run, sprint and the airborne pose, retargeted onto the suit's own skeleton in Blender
-    /// (tools/blender/astronaut_mocap.py, Resources/Astronaut/Astronaut_Clips). Both files carry
-    /// the same skeleton, so Unity's Humanoid mapping between them plays the capture as recorded.
-    ///
-    /// Driven by <see cref="MarsAstronautBody"/>: a playable graph blends the clips from the
-    /// player's move, sprint and air blends (the stride clips follow the player's stride phase so
-    /// the feet keep pace), each clip easing to its weight so changes cross-fade.
+    /// Motion is real motion capture (CMU Graphics Lab Motion Capture Database) for idle, walk, run, sprint and
+    /// the airborne pose, re-baked onto this skeleton with exact footfalls (Resources/Astronaut/Astronaut_Clips).
+    /// Driven by <see cref="MarsAstronautBody"/>: a playable graph blends the clips from the player's move, sprint
+    /// and air blends, then <see cref="AstronautGait"/> fits the result to the ground, the direction of travel
+    /// and the view.
     /// </summary>
     public sealed class AstronautRig
     {
@@ -39,6 +36,9 @@ namespace MarsSurvival.Interaction
         private readonly Transform head, upperArmL, upperArmR, lowerArmL, lowerArmR, handL, handR;
         private readonly List<Object> owned = new List<Object>();
         private readonly AstronautLook look;
+        /// <summary>Fits the clips to the ground and the way you move.</summary>
+        public readonly AstronautGait gait;
+        private Vector3 fistL, fistR;
         private bool headVisible = true;
         private Vector3 headScale = Vector3.one;
         private const float BlendRate = 12f;
@@ -64,7 +64,11 @@ namespace MarsSurvival.Interaction
             lowerArmL = Bone(HumanBodyBones.LeftLowerArm); lowerArmR = Bone(HumanBodyBones.RightLowerArm);
             handL = Bone(HumanBodyBones.LeftHand); handR = Bone(HumanBodyBones.RightHand);
             if (head != null) headScale = head.localScale;
+            // In the rest pose the arms are out with the palms down, so the thumb side of each fist is forward.
+            if (handL != null) fistL = Quaternion.Inverse(handL.rotation) * root.transform.forward;
+            if (handR != null) fistR = Quaternion.Inverse(handR.rotation) * root.transform.forward;
 
+            if (animator.isHuman) gait = new AstronautGait(root.transform, animator, model);
             Recolour();
             BuildGraph();
         }
@@ -140,6 +144,7 @@ namespace MarsSurvival.Interaction
 
             graph.Evaluate(dt);
             ApplyHead();
+            if (gait != null) gait.Hands(dt);
         }
 
         /// <summary>Bends the legs into a seat: thighs forward to level, shins back down (t 0 standing, 1 seated).
@@ -155,6 +160,24 @@ namespace MarsSurvival.Interaction
                 a.rotation = Quaternion.AngleAxis(-88f * t, side) * a.rotation;
                 b.rotation = Quaternion.AngleAxis(88f * t, side) * b.rotation;
             }
+        }
+
+        // ------------------------------------------------------------------ limbs
+
+        /// <summary>Two-bone reach that keeps the knee bending the way it already does.</summary>
+        internal static void Bend(Transform thigh, Transform shin, Transform foot, Vector3 goal)
+        {
+            float a = Vector3.Distance(thigh.position, shin.position), b = Vector3.Distance(shin.position, foot.position);
+            Vector3 to = goal - thigh.position;
+            float distance = Mathf.Clamp(to.magnitude, Mathf.Abs(a - b) + 1e-4f, (a + b) * 0.9995f);
+            Vector3 dir = to.normalized, knee = shin.position - thigh.position;
+            Vector3 bend = Vector3.ProjectOnPlane(knee, dir);
+            if (bend.sqrMagnitude < 1e-8f) return;
+            float along = (a * a - b * b + distance * distance) / (2f * distance);
+            Vector3 kneeAt = thigh.position + dir * along + bend.normalized * Mathf.Sqrt(Mathf.Max(0f, a * a - along * along));
+            Vector3 footAt = thigh.position + dir * distance;
+            thigh.rotation = Quaternion.FromToRotation(shin.position - thigh.position, kneeAt - thigh.position) * thigh.rotation;
+            shin.rotation = Quaternion.FromToRotation(foot.position - shin.position, footAt - shin.position) * shin.rotation;
         }
 
         // ------------------------------------------------------------------ head
@@ -173,6 +196,8 @@ namespace MarsSurvival.Interaction
         private Renderer[] renderers;
 
         // ------------------------------------------------------------------ holding things
+
+        public Transform Foot(bool right) { return Bone(right ? HumanBodyBones.RightFoot : HumanBodyBones.LeftFoot); }
 
         public Vector3 ShoulderPosition(bool right) { return (right ? upperArmR : upperArmL).position; }
 
@@ -206,6 +231,14 @@ namespace MarsSurvival.Interaction
             upper.rotation = Quaternion.FromToRotation(fore.position - shoulder, elbow - shoulder) * upper.rotation;
             Vector3 palmPoint = hand.position + (hand.position - fore.position).normalized * palm;
             fore.rotation = Quaternion.FromToRotation(palmPoint - fore.position, target - fore.position) * fore.rotation;
+
+            // The wrist bearing turns the glove so its fist runs along the handle, thumb end up; a pressurised
+            // wrist bends only a little.
+            Vector3 axis = (hand.position - fore.position).normalized, fist = hand.rotation * (right ? fistR : fistL);
+            Vector3 from = Vector3.ProjectOnPlane(fist, axis), to = Vector3.ProjectOnPlane(handleUp, axis);
+            if (to.sqrMagnitude > 0.02f) hand.rotation = Quaternion.AngleAxis(Mathf.Clamp(Vector3.SignedAngle(from, to, axis), -130f, 130f), axis) * hand.rotation;
+            hand.rotation = Quaternion.RotateTowards(Quaternion.identity, Quaternion.FromToRotation(hand.rotation * (right ? fistR : fistL), handleUp), 25f) * hand.rotation;
+            if (gait != null) { if (right) gait.holdingRight = true; else gait.holdingLeft = true; }
         }
 
         // ------------------------------------------------------------------ colours
@@ -237,38 +270,68 @@ namespace MarsSurvival.Interaction
             return dot > 0 && dot >= name.Length - 4 ? name.Substring(0, dot) : name;
         }
 
-        /// <summary>A realistic EVA suit (PBR): white layers tinted by the wardrobe, dark gloves and boots, gold visor.</summary>
+        /// <summary>The suit's materials: woven cloth tinted by the wardrobe, lacquered and painted hard parts, rubber, and the mirror visor.</summary>
         private Material Suit(string slot)
         {
-            Color suit = Color.Lerp(new Color32(0xEE, 0xEC, 0xE6, 255), look.Suit, 0.35f);
+            Color suit = Color.Lerp(new Color32(0xE6, 0xE3, 0xDB, 255), look.Suit, 0.35f);
             switch (slot)
             {
-                case "Helmet Shell": return Lit(slot, suit, 0.5f);
-                case "Accent": return Lit(slot, look.Accent, 0.4f);
-                case "Trim": return Lit(slot, new Color32(0x3B, 0x3F, 0x46, 255), 0.6f, 0.8f);
-                case "Glove": return Lit(slot, new Color32(0x2A, 0x2C, 0x31, 255), 0.35f);
-                case "Boot": return Lit(slot, new Color32(0x34, 0x36, 0x3C, 255), 0.3f);
-                case "Comfort Cap": return Lit(slot, new Color32(0x4A, 0x4E, 0x57, 255), 0.15f);
-                case "Flag Red": return Lit(slot, new Color32(0xB4, 0x23, 0x2A, 255), 0.35f);
-                // The sealed helmet's visor is always mirrored: the "clear" choice becomes a dark smoked visor.
-                case "Visor": return Lit(slot, look.ClearVisor ? new Color(0.12f, 0.14f, 0.17f) : look.Visor, 0.95f, 0.9f);
-                case "Screen": return Lit(slot, new Color(0.05f, 0.08f, 0.11f), 0.85f, 0f, new Color(0.37f, 0.83f, 1f) * 1.2f);
-                case "Lamp": return Lit(slot, Color.black, 0.5f, 0f, new Color(1f, 0.94f, 0.84f) * 1.8f);
-                default: return Lit(slot, suit, 0.28f);   // "Suit", "Pack" and any other white layer
+                //                                            colour, smooth, metal, creases, cloth, lacquer, worn, dust
+                case "Helmet Shell": return Make(slot, suit, 0.45f, 0f, 0.05f, 0f, 0.8f, 0.25f, 0.6f);
+                case "Accent": return Make(slot, look.Accent * 0.92f, 0.25f, 0f, 0.6f, 0.8f, 0f, 0f, 1f);
+                case "Trim": return Make(slot, new Color32(0x3B, 0x3F, 0x46, 255), 0.5f, 0.35f, 0.06f, 0f, 0f, 1f, 0.9f);
+                case "Joint": return Make(slot, Color.Lerp(new Color32(0x8F, 0x8C, 0x86, 255), look.Suit, 0.15f), 0.18f, 0f, 0.4f, 1f, 0f, 0f, 1f);
+                case "Glove": return Make(slot, new Color32(0x3A, 0x3B, 0x3F, 255), 0.3f, 0f, 0.7f, 0.6f, 0f, 0f, 0.35f);   // the palms rub themselves clean
+                case "Boot": return Make(slot, new Color32(0x37, 0x37, 0x3A, 255), 0.3f, 0f, 0.35f, 0f, 0f, 0f, 1f);
+                case "Pack": return Make(slot, Color.Lerp(new Color32(0xD6, 0xD3, 0xCB, 255), look.Suit, 0.25f), 0.35f, 0f, 0.15f, 0f, 0.25f, 0.5f, 0.9f);
+                case "Under": return Make(slot, new Color32(0x2C, 0x2C, 0x30, 255), 0.28f, 0f, 0.55f, 0.55f, 0f, 0f, 0.8f);
+                case "Strap": return Make(slot, new Color32(0x3C, 0x35, 0x2E, 255), 0.25f, 0f, 0.2f, 0.8f, 0f, 0f, 1f);
+                case "Bronze": return Make(slot, new Color32(0x86, 0x6E, 0x50, 255), 0.55f, 0.75f, 0.05f, 0f, 0f, 1f, 0.9f);
+                case "Nozzle": return Make(slot, new Color32(0x7A, 0x6A, 0x66, 255), 0.62f, 0.9f, 0.05f, 0f, 0f, 0.8f, 0.8f);
+                case "Hose": return Make(slot, new Color32(0x5E, 0x30, 0x27, 255), 0.4f, 0f, 0.1f, 0f, 0f, 0f, 1f);
+                case "Amber Light": return Make(slot, Color.black, 0.6f, 0f, 0f, 0f, 0f, 0f, 0.3f, new Color(1f, 0.70f, 0.18f) * 1.6f);
+                case "Red Light": return Make(slot, new Color(0.10f, 0.01f, 0.01f), 0.85f, 0f, 0f, 0f, 0.8f, 0f, 0.3f, new Color(1f, 0.20f, 0.14f) * 0.5f);
+                case "Blue Light": return Make(slot, new Color(0.01f, 0.04f, 0.10f), 0.85f, 0f, 0f, 0f, 0.8f, 0f, 0.3f, new Color(0.22f, 0.55f, 1f) * 0.5f);
+                case "Helmet Screen": return Make(slot, new Color(0.03f, 0.08f, 0.06f), 0.85f, 0f, 0f, 0f, 0.8f, 0f, 0.3f, new Color(0.36f, 0.90f, 0.66f) * 0.7f);
+                case "Comfort Cap": return Make(slot, new Color32(0x4A, 0x4E, 0x57, 255), 0.15f, 0f, 0.5f, 1f, 0f, 0f, 0f);
+                case "Flag Red": return Make(slot, new Color32(0xB4, 0x23, 0x2A, 255), 0.25f, 0f, 0.4f, 1f, 0f, 0f, 1f);
+                case "Visor":
+                    // The sealed helmet's visor is always mirrored: the "clear" choice becomes a dark smoked visor.
+                    Material visor = Make(slot, look.ClearVisor ? new Color(0.22f, 0.24f, 0.27f) : Color.Lerp(look.Visor, new Color(0.62f, 0.47f, 0.27f), look.Visor.r > look.Visor.b + 0.3f ? 0.8f : 0f), 0.95f, 0.9f, 0f, 0f, 0f, 0f, 0.8f);
+                    visor.SetFloat("_Surface", 1f);
+                    return visor;
+                case "Screen": return Make(slot, new Color(0.05f, 0.08f, 0.11f), 0.85f, 0f, 0f, 0f, 0f, 0f, 0.4f, new Color(0.37f, 0.83f, 1f) * 0.8f);
+                case "Lamp": return Make(slot, Color.black, 0.5f, 0f, 0f, 0f, 0f, 0f, 0.3f, new Color(1f, 0.94f, 0.84f) * 2.2f);
+                default: return Make(slot, suit, 0.22f, 0f, 0.6f, 1f, 0f, 0f, 1f);   // "Suit" and any other white cloth
             }
         }
 
-        private static Material Lit(string name, Color color, float smoothness = 0.15f, float metallic = 0f, Color? emission = null)
+        private static Material Make(string name, Color color, float smoothness, float metallic, float creases, float cloth, float lacquer, float worn, float dust, Color? emission = null)
         {
-            Material m = MarsSurvival.World.MarsPalette.CreateMatteMaterial("Astronaut " + name, color);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothness);
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
-            if (emission.HasValue && m.HasProperty("_EmissionColor"))
-            {
-                m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission.Value);
-            }
+            var m = new Material(Shader.Find("Mars/Suit")) { name = "Astronaut " + name };
+            m.SetColor("_BaseColor", color);
+            m.SetFloat("_Smoothness", smoothness); m.SetFloat("_Metallic", metallic);
+            m.SetFloat("_BumpScale", creases); m.SetFloat("_DetailNormalMapScale", cloth);
+            m.SetFloat("_ClearCoatMask", lacquer); m.SetFloat("_Parallax", worn); m.SetFloat("_DetailAlbedoMapScale", dust);
+            m.SetColor("_EmissionColor", emission ?? Color.black);
+            m.SetTexture("_BumpMap", Resources.Load<Texture2D>(Folder + "/suit_cloth"));
+            m.SetTexture("_DetailNormalMap", Resources.Load<Texture2D>(Folder + "/suit_weave"));
+            m.SetTexture("_DetailMask", Resources.Load<Texture2D>(Folder + "/suit_wear"));
             return m;
+        }
+
+        // ------------------------------------------------------------------ dust
+
+        /// <summary>How dusty the suit is: 0 clean, 1 after a long day out. The airlock blows most of it off.</summary>
+        public static float Dust { get; set; } = 0.25f;
+
+        /// <summary>Gathers dust outdoors, faster on the move and in a storm; cleaned while the airlock changes its air.</summary>
+        public void Soil(bool outdoors, bool airlock, float speed, float storm, float dt)
+        {
+            if (airlock) Dust = Mathf.MoveTowards(Dust, 0.12f, dt * 0.35f);
+            else if (outdoors) Dust = Mathf.MoveTowards(Dust, 1f, dt * (0.0008f + 0.0009f * Mathf.Min(speed, 8f) + 0.012f * storm));
+            Shader.SetGlobalFloat("_MarsSuitDust", Dust);
+            Shader.SetGlobalVector("_MarsSuitFeet", root.transform.position);
         }
 
         public void Destroy()

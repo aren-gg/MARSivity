@@ -20,7 +20,10 @@ namespace MarsTrainer.UI
         private const string SwitchKey = "camera.shiftLockSwitch";
         private const string OnKey = "camera.shiftLockOn";
 
+        private const string EffectsKey = "camera.effects", BlurKey = "camera.motionBlur";
+
         private static bool loaded;
+        private static bool effects = true, motionBlur;
         private static float sensitivity = 1f;
         private static bool shiftLockSwitch = true;
         private static bool shiftLockOn = true;
@@ -35,6 +38,22 @@ namespace MarsTrainer.UI
             sensitivity = Mathf.Clamp(PlayerPrefs.GetFloat(SensitivityKey, 1f), MinSensitivity, MaxSensitivity);
             shiftLockSwitch = PlayerPrefs.GetInt(SwitchKey, 1) != 0;
             shiftLockOn = PlayerPrefs.GetInt(OnKey, 1) != 0;
+            effects = PlayerPrefs.GetInt(EffectsKey, 1) != 0;
+            motionBlur = PlayerPrefs.GetInt(BlurKey, 0) != 0;
+        }
+
+        /// <summary>Shake, lean and the helmet view.</summary>
+        public static bool Effects
+        {
+            get { Load(); return effects; }
+            set { Load(); if (value == effects) return; effects = value; PlayerPrefs.SetInt(EffectsKey, value ? 1 : 0); Changed?.Invoke(); }
+        }
+
+        /// <summary>Slight blur when the camera moves fast. Off unless asked for.</summary>
+        public static bool MotionBlur
+        {
+            get { Load(); return motionBlur; }
+            set { Load(); if (value == motionBlur) return; motionBlur = value; PlayerPrefs.SetInt(BlurKey, value ? 1 : 0); Changed?.Invoke(); }
         }
 
         /// <summary>Multiplies mouse look speed. 1 is the default.</summary>

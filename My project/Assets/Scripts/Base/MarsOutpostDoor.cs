@@ -24,6 +24,8 @@ namespace MarsSurvival.Base
         /// <summary>0 shut, 1 fully open.</summary>
         public float Open01 { get; private set; }
         public bool Opening { get; private set; }
+        /// <summary>Held shut while the airlock changes its air (AirlockSequence).</summary>
+        public bool Locked { get; set; }
 
         private void Update()
         {
@@ -35,7 +37,7 @@ namespace MarsSurvival.Base
                 near = new Vector2(local.x, local.z).magnitude < openRange && Mathf.Abs(local.y) < 4f;
             }
             // Wait for the other airlock door to shut first.
-            Opening = near && (partner == null || (!partner.Opening && partner.Open01 <= 0.001f) || Open01 > 0f);
+            Opening = near && !Locked && (partner == null || (!partner.Opening && partner.Open01 <= 0.001f) || Open01 > 0f);
             Open01 = Mathf.MoveTowards(Open01, Opening ? 1f : 0f, Time.deltaTime / Mathf.Max(0.05f, secondsToOpen));
 
             float eased = Mathf.SmoothStep(0f, 1f, Open01);

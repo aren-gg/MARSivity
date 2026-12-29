@@ -30,6 +30,7 @@ namespace MarsSurvival.World
 
         private static readonly List<Vector3> Positions = new List<Vector3>(640);
         private static readonly List<Vector3> Normals = new List<Vector3>(640);
+        private static readonly List<Vector2> Heights = new List<Vector2>(640);   // x: metres above the ground at the rock's middle
         private static readonly List<int> Indices = new List<int>(640);
         private static readonly List<int> SolidIndices = new List<int>(640);
         /// <summary>Rocks smaller than this (radius, metres) can be stepped over, so they get no collider.</summary>
@@ -110,6 +111,26 @@ namespace MarsSurvival.World
             return false;
         }
 
+        private static Vector2 Height(Vector3 p, float groundY, MarsTerrainConfig config) { return new Vector2((p.y - groundY) / config.ToUnits(1f), 0f); }
+
+        /// <summary>A Blender shape, about 1 m across: scaled to this rock's size, turned, and sunk a little.</summary>
+        private static void AddModel(Vector3[] soup, Vector3 ground, float radius, float cos, float sin, float squash, MarsTerrainConfig config)
+        {
+            Vector3 basePos = ground + Vector3.down * (radius * 0.15f);
+            for (int i = 0; i < soup.Length; i += 3)
+            {
+                Vector3 a = basePos + Turn(soup[i], cos, sin, radius * 2f, squash);
+                Vector3 b = basePos + Turn(soup[i + 1], cos, sin, radius * 2f, squash);
+                Vector3 c = basePos + Turn(soup[i + 2], cos, sin, radius * 2f, squash);
+                Vector3 normal = Vector3.Cross(b - a, c - a).normalized;
+                int first = Positions.Count;
+                Positions.Add(a); Positions.Add(b); Positions.Add(c);
+                Normals.Add(normal); Normals.Add(normal); Normals.Add(normal);
+                Heights.Add(Height(a, ground.y, config)); Heights.Add(Height(b, ground.y, config)); Heights.Add(Height(c, ground.y, config));
+                Indices.Add(first); Indices.Add(first + 1); Indices.Add(first + 2);
+            }
+        }
+
         /// <param name="chunkCorner">Terrain-local X/Z of the tile's south-west corner (Unity units).</param>
         /// <param name="chunkIndex">Seed for this tile; the same value gives the same rocks.</param>
         /// <param name="clearings">Optional circles kept free of rocks: terrain-local X, Z and radius (Unity units).</param>
@@ -126,6 +147,7 @@ namespace MarsSurvival.World
         {
             Positions.Clear();
             Normals.Clear();
+            Heights.Clear();
             Indices.Clear();
             SolidIndices.Clear();
             float solidRadius = config.ToUnits(SolidRadiusMeters);
@@ -179,23 +201,26 @@ namespace MarsSurvival.World
                 Vector3[][] models = Shapes();
                 if (models != null)
                 {
-                    // A Blender shape, about 1 m across: scaled to this rock's size, turned, and sunk a little.
-                    Vector3[] soup = models[(int)(sizeT * 7919f) % models.Length];
-                    float scale = radius * 2f;
-                    Vector3 basePos = new Vector3(px, groundY - radius * 0.15f, pz);
-                    for (int i = 0; i < soup.Length; i += 3)
+                    AddModel(models[(int)(sizeT * 7919f) % models.Length], new Vector3(px, groundY, pz), radius, cos, sin, squash, config);
+                    int lastIndex = Indices.Count;
+                    // Broken bits lie round the foot of the bigger ones. Their own generator leaves the other rocks where they were.
+                    if (radius > solidRadius * 1.6f)
                     {
-                        Vector3 a = basePos + Turn(soup[i], cos, sin, scale, squash);
-                        Vector3 b = basePos + Turn(soup[i + 1], cos, sin, scale, squash);
-                        Vector3 c = basePos + Turn(soup[i + 2], cos, sin, scale, squash);
-                        Vector3 normal = Vector3.Cross(b - a, c - a).normalized;
-                        int first = Positions.Count;
-                        Positions.Add(a); Positions.Add(b); Positions.Add(c);
-                        Normals.Add(normal); Normals.Add(normal); Normals.Add(normal);
-                        Indices.Add(first); Indices.Add(first + 1); Indices.Add(first + 2);
+                        Rng bits = new Rng(unchecked((uint)(sizeT * 16777216f) * 2654435761u ^ (uint)(r + 1)));
+                        for (int i = 0; i < 4; i++) bits.Next();
+                        int count = 5 + (int)(bits.Next() * 6f);
+                        for (int i = 0; i < count; i++)
+                        {
+                            float turn = bits.Range(0f, Mathf.PI * 2f), away = radius * bits.Range(0.95f, 1.7f), bit = config.ToUnits(bits.Range(0.05f, 0.16f));
+                            float bx = px + Mathf.Cos(turn) * away, bz = pz + Mathf.Sin(turn) * away, spin = bits.Range(0f, Mathf.PI * 2f);
+                            float atX = chunkCorner.x + bx, atZ = chunkCorner.y + bz;
+                            if (!map.Contains(atX, atZ) || InClearing(clearings, atX, atZ, bit)) continue;
+                            float y = inset != null && inset.Contains(atX, atZ) ? inset.SampleY(atX, atZ) : map.SampleFacetedY(atX, atZ, stride);
+                            AddModel(models[i % models.Length], new Vector3(bx, y, bz), bit, Mathf.Cos(spin), Mathf.Sin(spin), squash, config);
+                        }
                     }
                     rockCount++;
-                    if (radius >= solidRadius) SolidIndices.AddRange(Indices.GetRange(firstIndex, Indices.Count - firstIndex));
+                    if (radius >= solidRadius) SolidIndices.AddRange(Indices.GetRange(firstIndex, lastIndex - firstIndex));
                     continue;
                 }
 
@@ -220,6 +245,7 @@ namespace MarsSurvival.World
                     Normals.Add(normal);
                     Normals.Add(normal);
                     Normals.Add(normal);
+                    Heights.Add(Height(a, groundY, config)); Heights.Add(Height(b, groundY, config)); Heights.Add(Height(c, groundY, config));
                     Indices.Add(first);
                     Indices.Add(first + 1);
                     Indices.Add(first + 2);
@@ -233,6 +259,7 @@ namespace MarsSurvival.World
             if (Positions.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(Positions);
             mesh.SetNormals(Normals);
+            mesh.SetUVs(0, Heights);
             mesh.SetTriangles(Indices, 0, true);
 
             solid = null;

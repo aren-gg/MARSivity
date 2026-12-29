@@ -265,7 +265,7 @@ namespace MarsSurvival.Base
             box.size = size;
         }
 
-        private void Lamp(float x, float y, float z, float range, float scale = 1f)
+        private Light Lamp(float x, float y, float z, float range, float scale = 1f)
         {
             GameObject lamp = new GameObject("Light");
             lamp.transform.SetParent(current.transform, false);
@@ -276,6 +276,36 @@ namespace MarsSurvival.Base
             light.range = range;
             light.intensity = lightIntensity * scale;
             light.shadows = LightShadows.None;
+            // Lamps cast no shadows, so those indoors would shine through the walls onto the ground outside.
+            light.cullingMask = ~(1 << MarsTerrainInset.GroundLayer);
+            return light;
+        }
+
+        /// <summary>A floodlight on an outside wall, tilted down over the ground in front of it. Its beam shows in the haze.</summary>
+        private void Flood(float x, float y, float z, float yaw)
+        {
+            SetFrame(new Vector3(x, y, z), yaw);
+            g.Box(Charcoal, -0.35f, -0.1f, -0.1f, 0.35f, 0.12f, 0.3f);
+            g.Box(GlowWarm, -0.3f, -0.13f, 0f, 0.3f, -0.09f, 0.28f);
+            ClearFrame();
+            Quaternion turn = Quaternion.Euler(40f, yaw, 0f);
+            Vector3 lens = new Vector3(x, y - 0.12f, z) + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * 0.25f;
+            Light light = Lamp(lens.x, lens.y, lens.z, 30f);
+            light.name = "Floodlight";
+            light.transform.localRotation = turn;
+            light.type = LightType.Spot;
+            light.spotAngle = 110f;
+            light.innerSpotAngle = 40f;
+            light.intensity = 60f;
+            Outdoors(light, 16f, 1.8f);
+        }
+
+        private static void Outdoors(Light light, float reach, float strength = 1f)
+        {
+            light.cullingMask = ~0;
+            var haze = light.gameObject.AddComponent<MarsWeather.LightHaze>();
+            haze.reach = reach;
+            haze.strength = strength;
         }
 
         // Every doorway between modules and tunnels gets a sliding door that opens on approach;
@@ -422,7 +452,24 @@ namespace MarsSurvival.Base
             // interiors' colour for the way through); the fallback shells keep dark red.
             int body = moduled ? Charcoal : DarkRed, band = moduled ? GlowOrange : Charcoal;
             float b0 = moduled ? 1.05f : 1.25f, b1 = moduled ? 1.12f : 1.7f;
-            if (alongZ)
+            if (moduled)
+            {
+                // Pressed panels on a dark frame, a slit window at eye height and an amber grip.
+                Action<int, float, float, float, float, float> slab = (m, u0, y0, u1, y1, d) =>
+                {
+                    if (alongZ) leaf.Box(m, -d, y0, u0, d, y1, u1); else leaf.Box(m, u0, y0, -d, u1, y1, d);
+                };
+                float e = 0.07f, top = height - 0.09f;
+                slab(body, -h, 0f, h, height, t);
+                slab(DarkRed, -h + e, 0.10f, h - e, 0.30f, t + 0.018f);
+                slab(White, -h + e, 0.33f, h - e, 0.98f, t + 0.022f);
+                slab(GlowOrange, -h + e, 1.045f, h - e, 1.075f, t + 0.012f);
+                slab(White, -h + e, 1.14f, h - e, 1.42f, t + 0.022f);
+                slab(Charcoal, -h + e, 1.45f, h - e, 1.78f, t + 0.030f);
+                slab(Glass, -h + e + 0.05f, 1.50f, h - e - 0.05f, 1.73f, t + 0.034f);
+                slab(White, -h + e, 1.81f, h - e, top, t + 0.022f);
+            }
+            else if (alongZ)
             {
                 leaf.Box(body, -t, 0f, -h, t, height, h);
                 leaf.Box(band, -t - 0.01f, b0, -h + 0.12f, t + 0.01f, b1, h - 0.12f);
@@ -456,7 +503,8 @@ namespace MarsSurvival.Base
                 Wall(East, r, height, wallMaterial, east ?? new Opening[0]);
                 if (!sharedBackWall) Wall(Back, r, height, wallMaterial, back ?? new Opening[0]);
                 Wall(Front, r, height, wallMaterial, front ?? new Opening[0]);
-                Lamp(r.CentreX, height - 0.35f, r.CentreZ, Mathf.Max(r.Width, r.Depth) * 0.75f + 4f);
+                // Dimmer in a small room; the ceiling panels and cove lamps do the rest.
+                Lamp(r.CentreX, height - 0.75f, r.CentreZ, Mathf.Max(r.Width, r.Depth) * 0.75f + 4f, Mathf.Clamp(r.Width * r.Depth / 90f, 0.22f, 0.95f));
                 return;
             }
             g.Box(Charcoal, plinth, -depth, -0.1f);
@@ -702,7 +750,7 @@ namespace MarsSurvival.Base
                 Lamp(0f, 4.6f, 0f, 14f, 1.6f);
             }
 
-            // The middle of the hub holds the oxygen spirit tree (MarsWorldTasks, OxygenTree).
+            // The middle of the hub holds the hologram of Mars (HubHologram).
             // Comms mast on the dome (the printed module has its own mast).
             if (!moduled)
             {
@@ -876,22 +924,15 @@ namespace MarsSurvival.Base
 
         private void BuildExterior()
         {
-            if (graded)
-            {
-                BuildGradedGround();
-            }
-            else
-            {
-                BuildPadBlock();
-            }
+            if (!graded) BuildPadBlock();   // otherwise the base stands on the terrain itself
 
             Begin("Entry landing and ramp");
             FloorRect l = Landing;
             g.Box(Charcoal, l.Grow(0.1f), -depth, -0.1f);
-            g.Box(ClaySand, l, -0.1f, 0f);
+            g.Box(moduled ? Charcoal : ClaySand, l, -0.1f, 0f);
             AddCollider(l.x0 - 0.1f, -depth, l.z0, l.x1 + 0.1f, 0f, l.z1);
             RampFootZ = l.z1 + 3f;
-            Ramp(ClaySand, 1.6f, l.z1, 0f, RampFootZ, PadTop - 0.02f, depth, true);
+            Ramp(moduled ? Charcoal : ClaySand, 1.6f, l.z1, 0f, RampFootZ, PadTop - 0.02f, depth, true);
 
             // Light posts either side of the landing.
             for (int side = -1; side <= 1; side += 2)
@@ -900,47 +941,15 @@ namespace MarsSurvival.Base
                 g.Prism(Charcoal, x, l.z1 - 0.2f, 0.07f, -depth, 1.7f);
                 g.Box(GlowWarm, x - 0.12f, 1.7f, l.z1 - 0.32f, x + 0.12f, 1.9f, l.z1 - 0.08f);
             }
-            Lamp(0f, 2.2f, l.z1 + 0.5f, 9f, 0.8f);
+            Outdoors(Lamp(0f, 2.2f, l.z1 + 0.5f, 14f, 2.4f), 8f);
             End();
 
-        }
-
-        /// <summary>
-        /// The pad on graded terrain: the ground is already flat at <see cref="PadTop"/>, so this adds
-        /// the walkable collider, a sintered path out over the shoulder (the rover lays its own fading tyre marks: MarsRoverTracks).
-        /// </summary>
-        private void BuildGradedGround()
-        {
-            Begin("Graded pad");
-            AddCollider(Pad.x0, PadTop - padDepth, Pad.z0, Pad.x1, PadTop, Pad.z1);
-
-            // Sintered path from the apron straight out across the shoulder.
-            var path = new List<Vector2>();
-            for (float z = 24f; z <= Pad.z1 + 14f; z += 1f) path.Add(new Vector2(0f, z));
-            Strip(Sintered, path, 1.2f, 0.035f);
-
+            Begin("Floodlights");
+            Flood(Utilities.x1 + T + 0.3f, 4.4f, 0f, 90f);       // over the garage door
+            Flood(Storage.x0 - T, 3.1f, 0f, -90f);
+            Flood(0f, 3.1f, Greenhouse.z0 - T, 180f);
             End();
-        }
 
-        /// <summary>A flat ribbon laid on the ground along a polyline (outpost-local x, z).</summary>
-        private void Strip(int material, List<Vector2> points, float halfWidth, float lift)
-        {
-            for (int i = 0; i + 1 < points.Count; i++)
-            {
-                Vector2 a = points[i], b = points[i + 1];
-                Vector2 dir = (b - a).normalized;
-                Vector2 side = new Vector2(-dir.y, dir.x) * halfWidth;
-                Vector3 p0 = OnGround(a - side, lift), p1 = OnGround(a + side, lift);
-                Vector3 p2 = OnGround(b + side, lift), p3 = OnGround(b - side, lift);
-                Vector3 below = (p0 + p1 + p2 + p3) * 0.25f - Vector3.up;
-                g.Quad(material, p0, p1, p2, p3, below);
-            }
-        }
-
-        private Vector3 OnGround(Vector2 xz, float lift)
-        {
-            float y = Pad.Contains(xz.x, xz.y) ? PadTop : groundAt(xz.x, xz.y);
-            return new Vector3(xz.x, y + lift, xz.y);
         }
 
         /// <summary>The block pad used where the terrain cannot be graded: flat top, sloping sides.</summary>

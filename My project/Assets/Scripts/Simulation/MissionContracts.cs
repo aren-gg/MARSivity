@@ -88,6 +88,8 @@ namespace MarsSurvival.Simulation
         public double temperatureC, solarFraction, radiationMicrograyPerHour;
         public double dust, heat, cold, solarEvent, localHour, solarLongitude;
         public double signal, nextWindowSeconds;
+        /// <summary>Sols until the next dust storm begins.</summary>
+        public double nextDustSols;
         public string label, temperatureSource, radiationSource, eventSource;
         public bool warning;
     }

@@ -53,13 +53,13 @@ namespace MarsSurvival.World
         [Tooltip("Attach a MeshCollider to nearest-detail chunks. Leave off if movement uses MarsTerrain.GetGroundY.")]
         public bool generateColliders = false;
 
-        [Header("Flat-colour bands (art guide palette, one solid material each)")]
+        [Header("Distant ground colours (art guide palette; the colour of each material is used, blended by slope)")]
         public Material baseMaterial;
-        [Tooltip("Cells whose real slope, averaged over the smoothing window, exceeds this use the steep material. " +
+        [Tooltip("Ground whose real slope, averaged over the smoothing window, is about this blends into the steep colour. " +
                  "11.5 degrees marks about the steepest 10% of this tile: crater walls and Mount Sharp.")]
         [Range(0f, 89f)] public float steepSlopeDegrees = 11.5f;
         public Material steepMaterial;
-        [Tooltip("Cells flatter than this use the flat material. 0.8 degrees marks about the flattest 7%.")]
+        [Tooltip("Ground about this flat blends into the flat colour. 0.8 degrees marks about the flattest 7%.")]
         [Range(0f, 89f)] public float flatSlopeDegrees = 0.8f;
         public Material flatMaterial;
         [Tooltip("Half-width, in source samples, of the window slope is averaged over before choosing a colour. " +
@@ -81,7 +81,7 @@ namespace MarsSurvival.World
         [Min(50f)] public float insetBasemapDistanceMeters = 300f;
         [Tooltip("Paint texels along each edge of the patch (2048 = about 2 m per texel).")]
         public int insetSplatResolution = 2048;
-        [Tooltip("Optional URP Terrain/Lit material; a copy is used. Assign one so builds keep the shader variants.")]
+        [Tooltip("Optional Mars/Ground material; a copy is used. Assign one so builds keep the shader variants.")]
         public Material insetMaterial;
         [Range(0f, 1f)] public float insetHeightTransition = 0.35f;
         [Tooltip("Paint layers in order: dust, sand, bedrock, gravel (tools/art/make_terrain_layers.py).")]

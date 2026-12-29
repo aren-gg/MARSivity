@@ -490,6 +490,9 @@ namespace MarsSurvival.Interaction
 
         public bool IsBuilt { get { return built; } }
 
+        /// <summary>The animated foot (ankle) bone, or null for the simple stand-in body.</summary>
+        public Transform Foot(bool right) { return rig != null ? rig.Foot(right) : null; }
+
         /// <summary>World position of a shoulder joint.</summary>
         public Vector3 ShoulderPosition(bool right)
         {
@@ -566,6 +569,14 @@ namespace MarsSurvival.Interaction
         /// </summary>
         /// <summary>Seated pose on top of the current animation (see AstronautRig.Sit).</summary>
         public void Sit(float t) { if (rig != null) rig.Sit(t); }
+        /// <summary>What fits the motion to the ground and the way you move; null for the blocky stand-in.</summary>
+        public AstronautGait Gait { get { return rig != null ? rig.gait : null; } }
+
+        /// <summary>Lets the suit gather dust outdoors and lose it in the airlock.</summary>
+        public void Soil(bool outdoors, bool airlock, float speed, float storm, float dt)
+        {
+            if (rig != null) rig.Soil(outdoors, airlock, speed, storm, dt);
+        }
 
         public void Animate(float phase, float move, float sprint, float air, float vertical, float time)
         {

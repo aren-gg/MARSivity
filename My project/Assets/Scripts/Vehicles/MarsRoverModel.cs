@@ -33,6 +33,8 @@ namespace MarsSurvival.Vehicles
             /// <summary>Wheel centre positions at rest, in the rover's local space (finished size).</summary>
             public Vector3[] wheelRest = new Vector3[4];
             public Transform headlightAnchor;
+            /// <summary>The body on its springs, pivoting at axle height.</summary>
+            public Transform body;
         }
 
         public static Parts Build(Transform root, Material[] materials, List<Object> owned)
@@ -47,7 +49,11 @@ namespace MarsSurvival.Vehicles
 
             // Body and wheels are Blender models (tools/blender/garden_assets.py: rover_body, rover_wheel); the
             // code draws only the arms out to the wheels, which the suspension moves.
-            MarsSurvival.Gameplay.MarsWorldTasks.Model("RoverBody", root);
+            // The body hangs on its springs: it leans and dips on this pivot while the wheels follow the ground.
+            parts.body = new GameObject("Sprung body").transform;
+            parts.body.SetParent(root, false);
+            parts.body.localPosition = Vector3.up * WheelRadius;
+            MarsSurvival.Gameplay.MarsWorldTasks.Model("RoverBody", parts.body).localPosition += Vector3.down * WheelRadius;
             float halfTrack = DrawnTrack * 0.5f, halfBase = DrawnBase * 0.5f;
             for (int i = 0; i < 4; i++)
             {

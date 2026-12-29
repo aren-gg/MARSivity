@@ -30,7 +30,7 @@ namespace MarsSurvival.World
 
         /// <summary>
         /// Solid colour, metallic 0, smoothness 0, no specular highlights, no
-        /// environment reflections, no textures. Uses URP Lit when a render
+        /// environment reflections, no textures. Uses Mars/Surface when a render
         /// pipeline asset is active, otherwise the built-in Standard shader.
         /// </summary>
         public static Material CreateMatteMaterial(string materialName, Color color)
@@ -41,13 +41,33 @@ namespace MarsSurvival.World
             return material;
         }
 
-        /// <summary>URP Lit when a render pipeline asset is active, otherwise the built-in Standard shader.</summary>
+        /// <summary>Turns highlights and reflections of the surroundings back on.</summary>
+        public static Material Glossy(Material material)
+        {
+            material.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+            material.DisableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            if (material.HasProperty("_EnvironmentReflections")) material.SetFloat("_EnvironmentReflections", 1f);
+            return material;
+        }
+
+        /// <summary>How the open air shows on a material: dust lying on top, grime down the sides, sky light round the edges.</summary>
+        public static Material Weathered(Material material, float dust, float grime = 0f, float edgeLight = 0f)
+        {
+            if (!material.HasProperty("_ClearCoatMask")) return material;
+            material.SetFloat("_ClearCoatMask", dust);
+            material.SetFloat("_ClearCoatSmoothness", grime);
+            material.SetFloat("_DetailNormalMapScale", edgeLight);
+            return material;
+        }
+
+        /// <summary>The Mars surface shader (URP Lit's look plus weathering), otherwise the built-in Standard shader.</summary>
         public static Shader MatteShader()
         {
             Shader shader = null;
             if (GraphicsSettings.currentRenderPipeline != null)
             {
-                shader = Shader.Find("Universal Render Pipeline/Lit");
+                shader = Shader.Find("Mars/Surface");   // Resources/Shaders
+                if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
             }
             if (shader == null) shader = Shader.Find("Standard");
             if (shader == null) shader = Shader.Find("Diffuse");

@@ -79,15 +79,26 @@ namespace MarsSurvival.Base
             Material m;
             switch (key)
             {
+                case "Shell Hull": m = Lit(key, Hex(0xDCD3C1), 0.42f, 0f); break;
+                case "Shell Hull Grey": m = Lit(key, Hex(0xA9A297), 0.4f, 0f); break;
+                case "Shell Accent Orange": case "Int Accent Orange": m = Lit(key, Hex(0xBE5220), 0.42f, 0f); break;
+                case "Shell Accent Teal": case "Int Accent Teal": m = Lit(key, Hex(0x2B737A), 0.42f, 0f); break;
+                case "Shell Accent Ochre": case "Int Accent Ochre": m = Lit(key, Hex(0xCB922C), 0.42f, 0f); break;
+                case "Shell Accent Olive": case "Int Accent Olive": m = Lit(key, Hex(0x74823F), 0.42f, 0f); break;
+                case "Shell Regolith": m = Lit(key, Hex(0x8E5748), 0.05f, 0f); break;
+                case "Int Fabric": m = Lit(key, Hex(0xA99C88), 0.12f, 0f); break;
+                case "Int Wood": m = Lit(key, Hex(0xA67B50), 0.4f, 0f); break;
+                case "Int Leaf": m = Lit(key, Hex(0x4F7A38), 0.3f, 0f); m.SetFloat("_BumpScale", 0.5f); break;
+                case "Int Screen": m = Lit(key, Hex(0x06161B), 0.85f, 0f, Hex(0x3FB8C8) * 0.22f); break;
                 case "Shell Printed Dark": m = Lit(key, Hex(0x8C8278), 0.1f, 0f); break;
                 case "Int Printed": m = Lit(key, Hex(0xCFC4B4), 0.1f, 0f); break;
-                case "Int Panel": m = Lit(key, Hex(0xE9E6E0), 0.55f, 0f); break;
+                case "Int Panel": m = Lit(key, Hex(0xCFC9BE), 0.4f, 0f); break;
                 case "Int Deck": m = Lit(key, Hex(0x474B53), 0.5f, 0.7f); break;
                 case "Int Rubber": m = Lit(key, Hex(0x1A1B1F), 0.1f, 0f); break;
                 case "Int Hazard": m = Lit(key, Hex(0xE2A21B), 0.5f, 0f); break;
                 case "Shell Gunmetal": m = Lit(key, Hex(0x3A3D44), 0.6f, 0.8f); break;
                 case "Shell Steel": m = Lit(key, Hex(0x8E949C), 0.7f, 0.9f); break;
-                case "Shell Window": m = Lit(key, Hex(0x0E141C), 0.95f, 0.2f, Hex(0xFFC27A) * 1.2f); break;
+                case "Shell Window": m = Lit(key, Hex(0x0E141C), 0.92f, 0.2f, Hex(0xFFB468) * 0.42f); break;
                 case "Shell Dome Glass": m = Glass(key, new Color(0.66f, 0.78f, 0.88f, 0.3f), Hex(0xCFE6FF) * 0.1f); break;
                 case "Shell Greenhouse Glass": m = Glass(key, new Color(0.62f, 0.85f, 0.70f, 0.38f), Hex(0xCFF5D8) * 0.25f); break;
                 case "Shell Solar": m = Lit(key, Hex(0x1C2A55), 0.8f, 0.4f); break;
@@ -98,9 +109,29 @@ namespace MarsSurvival.Base
                 case "Int Soil": m = Lit(key, Hex(0x3B2A22), 0.05f, 0f); break;
                 default: m = Lit("Shell Printed", Hex(0xD8CFC2), 0.15f, 0f); break;   // printed basalt shell
             }
+            if (key.EndsWith("Glass") || key == "Shell Window" || key == "Shell Solar") MarsPalette.Weathered(m, 0.45f);
+            else if (key.StartsWith("Shell") && !key.StartsWith("Shell Light")) MarsPalette.Weathered(m, 0.8f, 0.7f, 0.25f);
+            Finish(m, key);
             owned.Add(m);
             cache[key] = m;
             return m;
+        }
+
+        /// <summary>
+        /// Turns on the shading baked into the models (u: how open to the room, v: how sharp an edge) and picks the
+        /// surface drawn on top: 1 printed layers, 2 painted panel, 3 cloth, 4 deck plate, 5 loose soil, 6 wood.
+        /// </summary>
+        private static void Finish(Material m, string key)
+        {
+            float pattern = 0f, wear = 0f;
+            if (key.Contains("Printed")) pattern = 1f;
+            else if (key == "Int Fabric") pattern = 3f;
+            else if (key == "Int Deck" || key == "Int Rubber") { pattern = 4f; wear = 0.5f; }
+            else if (key == "Shell Regolith") { pattern = 5f; m.SetFloat("_ClearCoatMask", 0f); m.SetFloat("_ClearCoatSmoothness", 0f); }
+            else if (key == "Int Wood") pattern = 6f;
+            else if (key.Contains("Accent") || key.Contains("Hull") || key.Contains("Gunmetal") || key == "Int Panel" || key == "Int Hazard" || key == "Shell Signal Red") { pattern = 2f; wear = key.StartsWith("Shell") ? 0.9f : 0.45f; }
+            if (key.Contains("Light") || key.Contains("Glass")) return;
+            m.SetColor("_SpecColor", new Color(1f, pattern, wear, 0f));
         }
 
         /// <summary>The Blender material name without importer suffixes such as " (Instance)" or ".001".</summary>
@@ -118,6 +149,7 @@ namespace MarsSurvival.Base
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothness);
             if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smoothness);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+            if (smoothness >= 0.5f) MarsPalette.Glossy(m);
             if (emission.HasValue)
             {
                 m.EnableKeyword("_EMISSION");

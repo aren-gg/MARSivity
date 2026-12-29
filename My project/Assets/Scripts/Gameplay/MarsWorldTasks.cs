@@ -63,7 +63,7 @@ namespace MarsSurvival.Gameplay
 
         /// <summary>E at the garage door: rolls it up or down.</summary>
         public void ToggleGarage() { GarageOpen = !GarageOpen; }
-        /// <summary>Where a new mission starts: in the hub in front of the oxygen tree, facing it.</summary>
+        /// <summary>Where a new mission starts: in the hub in front of the hologram, facing it.</summary>
         public static readonly Vector3 SpawnPoint = new Vector3(0f, 0.05f, 3.6f);
         /// <summary>Tool shed against the greenhouse's back wall.</summary>
         public static readonly Vector3 ShedPoint = new Vector3(0f, 0f, -17.75f);
@@ -81,6 +81,7 @@ namespace MarsSurvival.Gameplay
             public Transform soil;
             /// <summary>One model per crop kind (SeedKind.All order), and its Bud, Unripe and Ripe stages.</summary>
             public Transform[] crop;
+            public Quaternion[] upright;   // each crop's own turn, before it sways
             public Transform[][] stages;
             public TextMeshPro timer;
         }
@@ -101,7 +102,6 @@ namespace MarsSurvival.Gameplay
             if (outpost == null) outpost = FindObjectOfType<MarsOutpost>();
             if (outpost == null || !outpost.IsPlaced) return;
             if (root == null) Build();
-            DriftMotes();
             MissionState state = mission == null || mission.Simulation == null ? null : mission.Simulation.State;
             if (state == null) return;
             UpdatePlants(mission.Simulation);
@@ -116,22 +116,6 @@ namespace MarsSurvival.Gameplay
                 float h = Mathf.Max(0.02f, GarageDoorHeight * (1f - garageOpen));
                 garageDoor.localScale = new Vector3(0.12f, h, GarageDoorWidth);
                 garageDoor.localPosition = GarageDoorPoint + new Vector3(0f, GarageDoorHeight - h / 2f, 0f);
-            }
-        }
-
-        private struct Mote { public Transform t; public Vector3 baked; public float angle, speed, radius, height, phase; }
-        private readonly List<Mote> motes = new List<Mote>();
-
-        /// <summary>Each orb circles the tree at its own speed, swaying in and out and bobbing up and down.</summary>
-        private void DriftMotes()
-        {
-            float time = Time.time;
-            foreach (Mote m in motes)
-            {
-                float a = (m.angle + m.speed * time) * Mathf.Deg2Rad;
-                float r = m.radius + 0.6f * Mathf.Sin(time * 0.12f + m.phase);
-                float y = m.height + 0.5f * Mathf.Sin(time * 0.18f + m.phase * 2f);
-                m.t.position = root.TransformPoint(new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r)) - m.baked;
             }
         }
 
@@ -177,25 +161,11 @@ namespace MarsSurvival.Gameplay
             decor.transform.localPosition = new Vector3(-11.75f, 0f, 0f);
             Model("ResourcesDecor", decor.transform);
 
-            // The oxygen spirit tree in the middle of the hub; its round planter stops you.
-            GameObject tree = new GameObject("Oxygen tree");
-            tree.transform.SetParent(root, false);
-            Transform treeModel = Model("OxygenTree", tree.transform);
-            // Its light motes leave the crown and drift round the dome as floating orbs.
-            var rnd = new System.Random(7);
-            foreach (Transform part in treeModel)
-            {
-                if (part.name != "Light mote" || !part.TryGetComponent(out Renderer orb)) continue;
-                motes.Add(new Mote
-                {
-                    t = part, baked = orb.bounds.center - part.position,
-                    angle = (float)rnd.NextDouble() * 360f, speed = 2f + (float)rnd.NextDouble() * 3f,   // degrees a second: a slow drift
-                    radius = 2f + (float)rnd.NextDouble() * 1.6f, height = 1.2f + (float)rnd.NextDouble() * 5f,   // inside the dome as it narrows
-                    phase = (float)rnd.NextDouble() * 6.28f,
-                });
-            }
-            CapsuleCollider planter = tree.AddComponent<CapsuleCollider>();
-            planter.radius = 1.95f; planter.height = 4f; planter.center = new Vector3(0f, 0.3f, 0f);
+            // Mars drawn in light over the projector in the hub floor. Nothing solid: you can run right through it.
+            GameObject globe = new GameObject("Mars hologram");
+            globe.transform.SetParent(root, false);
+            globe.transform.localPosition = new Vector3(0f, HubHologram.CentreHeight, 0f);
+            globe.AddComponent<HubHologram>();
             Usable("Console chair", SeatPoint + new Vector3(0f, 0.6f, 0f), new Vector3(0.6f, 0.5f, 0.6f), MarsTaskTarget.Kind.Seat);
             // The crew bunk: the E target sits at its open front edge, where you stand and look, not inside the pod.
             Usable("Bunk", new Vector3(-14.8f, 0.7f, 2.7f), new Vector3(2.3f, 0.8f, 0.4f), MarsTaskTarget.Kind.Bunk);
@@ -238,11 +208,13 @@ namespace MarsSurvival.Gameplay
             view.soil = Cube("Soil", spot.transform, new Vector3(0f, 0.01f, 0f), new Vector3(0.8f, 0.02f, 1.2f), MarsPalette.DeepPurple, false).transform;
             view.crop = new Transform[SeedKind.All.Length];
             view.stages = new Transform[SeedKind.All.Length][];
+            view.upright = new Quaternion[SeedKind.All.Length];
             for (int k = 0; k < SeedKind.All.Length; k++)
             {
                 Transform crop = Model(SeedKind.All[k].name, spot.transform);
                 crop.localRotation = Quaternion.Euler(0f, slot * 47f, 0f) * crop.localRotation;   // not all facing the same way
                 view.crop[k] = crop;
+                view.upright[k] = crop.localRotation;
                 view.stages[k] = new[] { crop.Find("Bud"), crop.Find("Unripe"), crop.Find("Ripe") };
                 crop.gameObject.SetActive(false);
             }
@@ -278,40 +250,13 @@ namespace MarsSurvival.Gameplay
             {
                 Material[] slots = r.sharedMaterials;
                 for (int i = 0; i < slots.Length; i++)
-                slots[i] = slots[i] != null && !slots[i].name.Contains("#") ? Kept(slots[i]) : Named(slots[i] == null ? "" : slots[i].name);
+                    slots[i] = Named(slots[i] == null ? "" : slots[i].name);
                 r.sharedMaterials = slots;
             }
             return model;
         }
 
         private static readonly Dictionary<string, Material> named = new Dictionary<string, Material>();   // shared by every model, for the whole run
-
-        /// <summary>
-        /// A textured material the model brought (the spirit tree's bark and leaves) kept as imported;
-        /// the leaves are cut out by their alpha, drawn on both sides and glow teal.
-        /// </summary>
-        private static Material Kept(Material imported)
-        {
-            Material m;
-            if (!imported.name.StartsWith("Spirit leaves"))
-            {
-                // shortcut: the bark textures don't survive the FBX export (glTF-packed images), so the bark is
-                // a plain dark brown; embed them from tools/blender/assets if a closer look needs them.
-                bool bare = !imported.HasProperty("_BaseMap") || imported.GetTexture("_BaseMap") == null;
-                if (!bare) return imported;
-                if (!named.TryGetValue("Spirit bark", out m)) { m = MarsPalette.CreateMatteMaterial("Spirit bark", new Color32(0x4A, 0x36, 0x2A, 255)); named["Spirit bark"] = m; }
-                return m;
-            }
-            if (named.TryGetValue("Spirit leaves", out m)) return m;
-            m = new Material(imported) { name = "Spirit leaves" };
-            m.SetFloat("_AlphaClip", 1f); m.EnableKeyword("_ALPHATEST_ON"); m.SetFloat("_Cutoff", 0.4f);
-            m.SetFloat("_Cull", 0f); m.renderQueue = 2450;
-            m.EnableKeyword("_EMISSION");
-            if (m.HasProperty("_BaseMap")) m.SetTexture("_EmissionMap", m.GetTexture("_BaseMap"));
-            m.SetColor("_EmissionColor", new Color(0.25f, 1f, 0.8f) * 0.45f);
-            named["Spirit leaves"] = m;
-            return m;
-        }
 
         private static Material Named(string imported)
         {
@@ -324,6 +269,8 @@ namespace MarsSurvival.Gameplay
             m = MarsPalette.CreateMatteMaterial("Garden " + key, color);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", key.StartsWith("Metal") ? 0.6f : 0.3f);
             if (key.StartsWith("Metal") && m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.8f);
+            if (key.StartsWith("Metal")) MarsPalette.Glossy(m);
+            m.SetFloat("_BumpScale", color.g > color.r * 1.1f && color.g > color.b * 1.1f ? 0.7f : 0f);   // green: leaves let light through
             if (key.StartsWith("Glow"))
             {
                 m.EnableKeyword("_EMISSION");
@@ -404,6 +351,9 @@ namespace MarsSurvival.Gameplay
                 float growth = (float)plot.growth, budEnd = BudEnds[kind];
                 int stage = plot.Ripe ? 2 : growth < budEnd ? 0 : 1;
                 float within = stage == 0 ? growth / budEnd : stage == 1 ? (growth - budEnd) / (1f - budEnd) : 1f;
+                // Moving air: each plant nods a little, in its own time.
+                float nod = Time.time * 1.3f + view.index * 2.1f;
+                view.crop[kind].localRotation = Quaternion.Euler(Mathf.Sin(nod) * 1.8f, 0f, Mathf.Sin(nod * 0.73f + 1f) * 2.2f) * view.upright[kind];
                 view.crop[kind].localScale = Vector3.one * (stage == 0 ? 0.6f + 0.4f * within : stage == 1 ? 0.75f + 0.25f * within : 1f);
                 for (int st = 0; st < 3; st++)
                     if (view.stages[kind][st] != null && view.stages[kind][st].gameObject.activeSelf != (st == stage)) view.stages[kind][st].gameObject.SetActive(st == stage);

@@ -22,8 +22,10 @@ namespace MarsTrainer.UI
         public static EndScreen Create(Transform parent)
         {
             var panel = StatBar.Frame(parent, "End screen", 0, 0, 1, 1, GameConstants.UiSurface);
-            panel.GetComponent<Image>().raycastTarget = true;
+            var glass = panel.GetComponent<FacetedImage>(); glass.raycastTarget = true; glass.KeepAlpha = true; glass.Style = FacetedImage.Look.Glass; glass.color = UiTheme.WithAlpha(UiTheme.Panel, 0.94f);
+            panel.gameObject.AddComponent<UiGlass>();
             var content = StatBar.Frame(panel, "End content", 0.25f, 0.3f, 0.75f, 0.7f); StatBar.Stack(content);
+            UiEase.On(content);
             var view = panel.gameObject.AddComponent<EndScreen>();
             StatBar.Text(content, "The astronaut did not make it", GameConstants.UiTitle, GameConstants.UiCard);
             view.report = StatBar.Text(content, "", height: GameConstants.UiCard);

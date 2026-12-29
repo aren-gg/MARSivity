@@ -1,3 +1,4 @@
+using MarsSurvival.Base;
 using MarsSurvival.World;
 using UnityEngine;
 
@@ -215,6 +216,7 @@ namespace MarsSurvival.Interaction
             bodyObject.transform.SetParent(transform, false);
             body = bodyObject.AddComponent<MarsAstronautBody>();
             body.Build();
+            gameObject.AddComponent<MarsFootprints>().Init(this);
             PlaceCamera(0f);
 
             LockCursor(true);
@@ -629,7 +631,7 @@ namespace MarsSurvival.Interaction
             sprintHeld = Input.GetKey(KeyCode.LeftShift);
             if (Input.GetKeyDown(KeyCode.Space)) jumpBuffer = 0.15f;
 #endif
-            if (SimulatedMove.HasValue) { sideInput = SimulatedMove.Value.x; forwardInput = SimulatedMove.Value.y; }
+            if (SimulatedMove.HasValue) { sideInput = SimulatedMove.Value.x; forwardInput = SimulatedMove.Value.y; sprintHeld = SimulatedMove.Value.magnitude > 1.5f; }   // longer than 1: sprint
             float dt = Time.deltaTime;
             // The head pitches about the neck, so looking down also moves the eyes forward.
             neck.localRotation = Quaternion.Euler(pitch, 0f, 0f);
@@ -762,6 +764,8 @@ namespace MarsSurvival.Interaction
                 if (velocity.y <= 0f)
                 {
                     landDip = Mathf.Min(0.16f, -velocity.y * 0.045f);
+                    if (body != null && body.Gait != null) body.Gait.Land(-velocity.y);
+                    if (velocity.y < -3f) MarsCameraFeel.Shake(Mathf.InverseLerp(2.5f, 10f, -velocity.y) * 0.6f);
                     velocity.y = 0f;
                     grounded = true;
                 }
@@ -785,6 +789,7 @@ namespace MarsSurvival.Interaction
         {
             sleep = Mathf.MoveTowards(sleep, asleep ? 1f : 0f, dt / SleepSeconds);
             Transform b = body.transform;
+            if (body.Gait != null) body.Gait.Forget();
             if (sleep <= 0f) { b.localPosition = Vector3.zero; b.localRotation = Quaternion.identity; return; }
             var W = MarsSurvival.Gameplay.MarsWorldTasks.BedFeet;
             Vector3 feet = MarsSurvival.Gameplay.MarsWorldTasks.World(W);
@@ -820,6 +825,7 @@ namespace MarsSurvival.Interaction
         {
             seat = Mathf.MoveTowards(seat, seated ? 1f : 0f, dt / 0.8f);
             Transform b = body.transform;
+            if (body.Gait != null) body.Gait.Forget();
             if (seat <= 0f) { b.localPosition = Vector3.zero; b.localRotation = Quaternion.identity; return; }
             float t = Smooth(seat);
             Vector3 centre = MarsSurvival.Gameplay.MarsWorldTasks.World(MarsSurvival.Gameplay.MarsWorldTasks.SeatPoint);
@@ -831,9 +837,24 @@ namespace MarsSurvival.Interaction
             body.Sit(t);
         }
 
+        private System.Func<Vector3, float> groundUnder;
+
+        private MarsOutpost home;
+        private AirlockSequence airlock;
+        private MarsAir air;
+
+        private void GatherDust(float speed, float dt)
+        {
+            if (home == null) home = FindObjectOfType<MarsOutpost>();
+            if (home != null && airlock == null) airlock = home.GetComponent<AirlockSequence>();
+            if (air == null) air = MarsAir.Instance;
+            body.Soil(home == null || !home.Sheltered(transform.position), airlock != null && airlock.Cycling, speed, air != null ? air.Storm : 0f, dt);
+        }
+
         private void AnimateBody(float dt)
         {
             float speed = Speed;
+            GatherDust(speed, dt);
             float blendRate = 1f - Mathf.Exp(-10f * dt);
             moveBlend = Mathf.Lerp(moveBlend, Mathf.Clamp01(speed / walkSpeed), blendRate);
             sprintBlend = Mathf.Lerp(sprintBlend, Mathf.InverseLerp(walkSpeed * 1.2f, sprintSpeed * 0.8f, speed), blendRate);
@@ -841,12 +862,14 @@ namespace MarsSurvival.Interaction
 
             float stride = Mathf.Lerp(walkStride, sprintStride, sprintBlend);
             float cadence = speed / Mathf.Max(0.1f, stride);
-            phase += 2f * Mathf.PI * cadence * dt * (grounded ? 1f : 0.3f);
-            if (phase > 2f * Mathf.PI) phase -= 2f * Mathf.PI;
+            AstronautGait gait = body.Gait;
+            if (gait != null) phase = gait.Advance(phase, new Vector3(velocity.x, 0f, velocity.z), moveBlend, sprintBlend, grounded, dt);
+            else phase = Mathf.Repeat(phase + 2f * Mathf.PI * cadence * dt * (grounded ? 1f : 0.3f), 2f * Mathf.PI);
 
             float takeOffSpeed = Mathf.Sqrt(2f * gravity * jumpHeight);
             float vertical = grounded ? 0f : Mathf.Clamp(velocity.y / takeOffSpeed, -1f, 1f);
             body.Animate(phase, moveBlend, sprintBlend, airBlend, vertical, Time.time);
+            if (gait != null) gait.Pose(groundUnder ?? (groundUnder = GroundY), phase, new Vector3(velocity.x, 0f, velocity.z), airBlend, vertical, yaw, pitch, dt);
 
             // Head bob: twice per cycle vertically, once side to side; a dip on landing.
             float grip = moveBlend * (1f - airBlend);

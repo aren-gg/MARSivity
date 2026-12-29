@@ -120,6 +120,25 @@ namespace MarsSurvival.Vehicles
             Material[] materials = OutpostMaterials.Create();
             owned.AddRange(materials);
             parts = MarsRoverModel.Build(transform, materials, owned);
+            // Its own copies of the shared materials, which take the dirt it drives through.
+            var coats = new Dictionary<Material, Material>();
+            foreach (Renderer r in parts.model.GetComponentsInChildren<Renderer>(true))
+            {
+                Material[] slots = r.sharedMaterials;
+                for (int i = 0; i < slots.Length; i++)
+                {
+                    if (slots[i] == null) continue;
+                    if (!coats.TryGetValue(slots[i], out Material coat))
+                    {
+                        coat = MarsPalette.Weathered(new Material(slots[i]), 0.25f, 0.3f, 0.3f);
+                        if (coat.HasProperty("_Parallax")) coat.SetFloat("_Parallax", 1f);
+                        coats[slots[i]] = coat;
+                        owned.Add(coat);
+                    }
+                    slots[i] = coat;
+                }
+                r.sharedMaterials = slots;
+            }
             gameObject.AddComponent<MarsRoverTracks>().Init(parts.wheelPivots);
 
             BoxCollider box = gameObject.AddComponent<BoxCollider>();
@@ -128,13 +147,20 @@ namespace MarsSurvival.Vehicles
 
             headlights = parts.headlightAnchor.gameObject.AddComponent<Light>();
             headlights.type = LightType.Spot;
-            headlights.spotAngle = 75f;
+            headlights.spotAngle = 58f;
+            headlights.innerSpotAngle = 12f;
             headlights.range = 90f;
-            headlights.intensity = 40f;
+            headlights.intensity = 480f;
             headlights.color = new Color(1f, 0.95f, 0.85f);
             headlights.shadows = LightShadows.None;
             headlights.enabled = false;
-            parts.headlightAnchor.localRotation = Quaternion.Euler(8f, 0f, 0f);
+            var beams = headlights.gameObject.AddComponent<MarsWeather.LightHaze>();
+            beams.reach = 45f;
+            beams.strength = 0.3f;
+            beams.lamps = new[] { new Vector3(-0.5f, -1.4f, 0f), new Vector3(0.5f, -1.4f, 0f) };   // the two slits on the nose
+            // The light itself shines from above the nose: from the height of the lamps it only grazes the ground ahead.
+            parts.headlightAnchor.localPosition += Vector3.up * 1.25f;
+            parts.headlightAnchor.localRotation = Quaternion.Euler(5f, 0f, 0f);
         }
 
         private float Units { get { return terrain != null && terrain.config != null ? terrain.config.ToUnits(1f) : 1f; } }
@@ -364,6 +390,11 @@ namespace MarsSurvival.Vehicles
             if (moving && !blocked) blocked = HitsBuilding(position, newHeading);
             if (blocked)
             {
+                if (Mathf.Abs(speed) > 1f)
+                {
+                    MarsSurvival.Interaction.MarsCameraFeel.Shake(Mathf.InverseLerp(0f, 12f, Mathf.Abs(speed)) * 0.9f);
+                    MarsSurvival.Tools.MarsSoundscape.At("thud", transform.position, 0.4f + 0.6f * Mathf.InverseLerp(0f, 12f, Mathf.Abs(speed)));
+                }
                 speed = -speed * 0.15f;
                 position = transform.position;
                 newHeading = heading;
@@ -398,6 +429,8 @@ namespace MarsSurvival.Vehicles
                 parts.wheelSpin[i].localRotation = Quaternion.Euler(spin, 0f, 0f);
             }
 
+            Springs(turnRate, dt);
+
             // Battery: a fixed amount of energy per kilometre covered.
             float km = travelled / 1000f;
             OdometerKm += km;
@@ -408,6 +441,27 @@ namespace MarsSurvival.Vehicles
             }
 
             if (driven && player != null) player.transform.position = transform.position;
+        }
+
+        // Pitch, roll (degrees) and heave (metres) of the body on its springs, and how fast each is moving.
+        private Vector3 sway, swaySpeed;
+        private float lastSpeed, lastHeight, lastRise, corner;
+
+        /// <summary>The body squats when it pulls away, dives when it brakes, leans out of turns and floats over bumps.</summary>
+        private void Springs(float turnRate, float dt)
+        {
+            if (dt <= 0f) return;
+            float pull = Mathf.Clamp((speed - lastSpeed) / dt, -14f, 14f), rise = (transform.position.y - lastHeight) / Units / dt;
+            corner = Mathf.Clamp(speed * turnRate, -8f, 8f);
+            float jolt = Mathf.Clamp((rise - lastRise) / dt, -25f, 25f);
+            lastSpeed = speed; lastHeight = transform.position.y; lastRise = rise;
+            Vector3 rest = new Vector3(-pull * 0.32f, 0f, corner * 0.75f);   // where the springs would settle
+            rest.y = -jolt * 0.004f;
+            swaySpeed += ((rest - sway) * 70f - swaySpeed * 8f) * dt;         // about 1.3 swings a second, soon damped
+            sway += swaySpeed * dt;
+            sway = new Vector3(Mathf.Clamp(sway.x, -5f, 5f), Mathf.Clamp(sway.y, -0.10f, 0.10f), Mathf.Clamp(sway.z, -6f, 6f));
+            parts.body.localPosition = Vector3.up * (MarsRoverModel.WheelRadius + sway.y) / S;
+            parts.body.localRotation = Quaternion.Euler(sway.x, 0f, sway.z);
         }
 
         private bool HitsBuilding(Vector3 position, float headingDegrees)
@@ -451,13 +505,18 @@ namespace MarsSurvival.Vehicles
 
         // ------------------------------------------------------------------ camera and HUD
 
+        private float followHeading;
+
         private void LateUpdate()
         {
             if (!driven || player == null || player.ViewCamera == null) return;
             Camera cam = player.ViewCamera;
             float u = Units;
             Vector3 target = transform.position + Vector3.up * 1.7f * S * u;
-            Quaternion orbit = Quaternion.Euler(cameraPitch, heading + cameraYaw, 0f);
+            // The camera swings round a little after the rover, and leans into its turns.
+            followHeading = boomLength < 0f || !MarsTrainer.UI.CameraPrefs.Effects ? heading : Mathf.LerpAngle(followHeading, heading, 1f - Mathf.Exp(-7f * Time.deltaTime));
+            MarsSurvival.Interaction.MarsCameraFeel.Lean = -corner * 0.45f;
+            Quaternion orbit = Quaternion.Euler(cameraPitch, followHeading + cameraYaw, 0f);
             Vector3 back = -(orbit * Vector3.forward);
             float wanted = cameraDistance * u;
             // Pull in at once when a building or the outpost is between the camera and the rover,

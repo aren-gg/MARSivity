@@ -24,8 +24,11 @@ namespace MarsWeather
         public float ColdAmount { get; private set; }
         public float RemainingSeconds { get; private set; }
 
+        // Clear-weather grade: the exposure offsets the tonemapper so lamps and white panels stay bright.
+        const float BaseExposure = .35f, BaseBloom = .2f;
+
         Material sky;
-        ParticleSystem dust, haze, sparks, heatWisps, stars;
+        ParticleSystem dust, haze, sparks, heatWisps;
         Volume volume;
         VolumeProfile profile;
         ColorAdjustments grading;
@@ -76,24 +79,25 @@ namespace MarsWeather
             }
             effects = new GameObject("Weather effects");
             effects.transform.SetParent(transform, false);
-            dust = Particles("Windblown fine dust", 1800, 8f, 0.16f, new Color(.72f,.39f,.25f,.48f), new Vector3(42,12,38), new Vector3(-14,0,2));
-            haze = Particles("Rolling dust banks", 120, 12f, 10f, new Color(.71f,.40f,.29f,.065f), new Vector3(48,5,42), new Vector3(-3,0,0));
+            dust = Particles("Windblown fine dust", 1800, 2.6f, 0.13f, new Color(.90f,.60f,.43f,.62f), new Vector3(46,9,44), new Vector3(20,-.4f,7));
+            dust.transform.localPosition = new Vector3(-24,3.5f,-8);   // upwind, so it blows past the viewer
+            haze = Particles("Rolling dust banks", 120, 12f, 10f, new Color(.71f,.40f,.29f,.065f), new Vector3(48,5,42), new Vector3(5,0,1.8f));
             sparks = Particles("Thermal air flecks", 900, 6f, .13f, new Color(.98f,.72f,.47f,.6f), new Vector3(36,2,30), new Vector3(.3f,1.5f,0));
             sparks.transform.localPosition = Vector3.up * 1.2f;
             heatWisps = Particles("Rising heat wisps", 64, 6f, 2.2f, new Color(.92f,.65f,.43f,.075f), new Vector3(34,1,28), new Vector3(.2f,.9f,0));
             heatWisps.transform.localPosition = Vector3.up * .7f;
+            // Storm dust streaks past sideways.
+            var streaks = dust.GetComponent<ParticleSystemRenderer>();
+            streaks.renderMode = ParticleSystemRenderMode.Stretch; streaks.velocityScale = .045f; streaks.lengthScale = 1f;
             var wispSize = heatWisps.main;
             wispSize.startSize3D = true;
             wispSize.startSizeX = new ParticleSystem.MinMaxCurve(1.2f,2.3f);
             wispSize.startSizeY = new ParticleSystem.MinMaxCurve(3.5f,6f);
             wispSize.startSizeZ = 1f;
-            stars = Particles("Distant night stars", 350, 120f, .13f, new Color(.76f,.78f,.94f,.85f), new Vector3(100,35,80), Vector3.zero);
-            stars.transform.localPosition = new Vector3(0,30,30);
-            var main = stars.main; main.startSpeed = 0; main.simulationSpace = ParticleSystemSimulationSpace.Local;
             volume = effects.AddComponent<Volume>(); volume.isGlobal = true; volume.priority = 20; volume.weight = 1;
             profile = ScriptableObject.CreateInstance<VolumeProfile>(); volume.sharedProfile = profile;
-            grading = profile.Add<ColorAdjustments>(true);
-            bloom = profile.Add<Bloom>(true); bloom.intensity.value = .12f; bloom.threshold.value = 1.1f;
+            grading = profile.Add<ColorAdjustments>(true); grading.contrast.value = 10f;
+            bloom = profile.Add<Bloom>(true); bloom.intensity.value = BaseBloom; bloom.threshold.value = .9f;
             vignette = profile.Add<Vignette>(true); vignette.intensity.value = .13f; vignette.smoothness.value = .5f;
         }
 
@@ -126,18 +130,16 @@ namespace MarsWeather
             solarWeight = Mathf.MoveTowards(solarWeight, Current == WeatherEvent.SolarFlare ? intensity : 0, step);
             heatWeight = Mathf.MoveTowards(heatWeight, Current == WeatherEvent.HeatStorm ? intensity : 0, step);
             coldWeight = Mathf.MoveTowards(coldWeight, Current == WeatherEvent.ColdNight ? intensity : 0, step);
-            if (coldWeight > 0 && stars.particleCount < 250) stars.Emit(250 - stars.particleCount);
             DustAmount = dustWeight; SolarAmount = solarWeight; HeatAmount = heatWeight; ColdAmount = coldWeight;
-            Emit(dust, dustWeight*210); Emit(haze,dustWeight*7); Emit(sparks,heatWeight*140); Emit(heatWisps,heatWeight*9); Emit(stars,coldWeight*8);
+            Emit(dust, dustWeight*900); Emit(haze,dustWeight*7); Emit(sparks,heatWeight*140); Emit(heatWisps,heatWeight*9);
             FadeParticles(dust,dustWeight,new Color(.72f,.39f,.25f,.48f));
             FadeParticles(haze,dustWeight,new Color(.71f,.40f,.29f,.065f));
             FadeParticles(sparks,heatWeight,new Color(.98f,.72f,.47f,.6f));
             FadeParticles(heatWisps,heatWeight,Color.white);
-            FadeParticles(stars,coldWeight,new Color(.76f,.78f,.94f,.85f));
             float pulse = .5f + .5f*Mathf.Sin(Time.time*1.2f);
             if (controlAtmosphere)
             {
-                Color horizon = Color.Lerp(new Color(.64f,.58f,.55f), new Color(.09f,.08f,.18f),coldWeight);
+                Color horizon = Color.Lerp(new Color(.80f,.60f,.51f), new Color(.09f,.08f,.18f),coldWeight);
                 horizon = Color.Lerp(horizon,new Color(.64f,.36f,.25f),dustWeight*.8f);
                 horizon = Color.Lerp(horizon,new Color(1f,.54f,.30f),heatWeight);
                 horizon = Color.Lerp(horizon,new Color(.88f,.43f,.35f),solarWeight*(.7f+.2f*pulse));
@@ -148,9 +150,10 @@ namespace MarsWeather
                 if (sky != null)
                 {
                     sky.SetColor("_Horizon",horizon);
-                    sky.SetColor("_Zenith",Color.Lerp(new Color(.40f,.40f,.48f),new Color(.018f,.025f,.065f),coldWeight));
+                    sky.SetColor("_Zenith",Color.Lerp(Color.Lerp(new Color(.50f,.36f,.36f),new Color(.50f,.29f,.21f),dustWeight*.8f),new Color(.018f,.025f,.065f),coldWeight));
                     sky.SetFloat("_SunStrength",(1-coldWeight)*(1-dustWeight*.8f)*(.45f+heatWeight*.55f+solarWeight*(1.5f+pulse)));
                     sky.SetFloat("_Heat",heatWeight);
+                    MarsSky.Show(sky, sun != null ? -sun.transform.forward : new Vector3(-.45f,.26f,.8f).normalized, 0, 1-coldWeight, coldWeight);
                 }
                 if (sun != null)
                 {
@@ -159,10 +162,11 @@ namespace MarsWeather
                     sun.intensity = Mathf.Lerp(1.2f,.28f,coldWeight)*(1-dustWeight*.7f)+solarWeight*.4f*pulse;
                 }
             }
-            grading.colorFilter.value = Color.Lerp(Color.white,new Color(.82f,.88f,1f),coldWeight*.45f);
-            grading.saturation.value = -16f * (1f-Mathf.Max(Mathf.Max(heatWeight,solarWeight),Mathf.Max(dustWeight,coldWeight)));
-            grading.postExposure.value = -coldWeight*.35f - dustWeight*.15f;
-            bloom.intensity.value = .12f + solarWeight*.35f + heatWeight*.15f;
+            // A storm reddens and dims the light the deeper you are in it.
+            grading.colorFilter.value = Color.Lerp(Color.white,new Color(.82f,.88f,1f),coldWeight*.45f) * Color.Lerp(Color.white,new Color(1f,.78f,.62f),dustWeight*.7f);
+            grading.saturation.value = 4f;
+            grading.postExposure.value = BaseExposure - coldWeight*.35f - dustWeight*.45f;
+            bloom.intensity.value = BaseBloom + solarWeight*.35f + heatWeight*.15f;
             volume.weight = controlAtmosphere ? 1f : 0f;
         }
         static void Emit(ParticleSystem ps,float rate) { var emission=ps.emission; emission.rateOverTime=rate; }
@@ -174,6 +178,7 @@ namespace MarsWeather
         }
         void OnDisable()
         {
+            MarsSky.Haze(0, 1, 0);
             if (saved)
             {
                 RenderSettings.skybox=previousSky; RenderSettings.fog=previousFog; RenderSettings.fogMode=previousFogMode;

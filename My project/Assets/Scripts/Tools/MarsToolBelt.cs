@@ -335,6 +335,12 @@ namespace MarsSurvival.Tools
             }
             MarsSfx.SetLoop(lostFor <= 0f ? Current.LoopSound : MarsSfx.Loop.None);
             StrokeSounds();
+            if (lostFor <= 0f && Current.Motion == ToolMotion.Spray && Target.Hit && ViewCamera != null)
+            {
+                Transform eye = ViewCamera.transform;
+                Vector3 nozzle = eye.position + eye.forward * 0.7f + eye.right * 0.22f - eye.up * 0.25f;
+                MarsSurvival.World.MarsGroundDust.Mist(nozzle, (Target.Point - nozzle).normalized);
+            }
 
             if (Progress >= 1f)
             {
@@ -356,6 +362,7 @@ namespace MarsSurvival.Tools
                 MarsSfx.Play(motion == ToolMotion.Swing ? MarsSfx.Sound.Hit : MarsSfx.Sound.Dig, 0.8f);
                 if (Target.Hit) MarsDebris.Burst(Target.Point, Target.Normal, motion == ToolMotion.Swing ? Paint.Mauve : Paint.Terracotta,
                                                  3, 0.035f, expedition.Units(1f));
+                if (Target.Hit && motion == ToolMotion.Dig) MarsSurvival.World.MarsGroundDust.Kick(Target.Point, Target.Normal, Target.Normal * 0.8f, 0.8f, 0.35f);
             }
         }
 
@@ -745,6 +752,7 @@ namespace MarsSurvival.Tools
             lamp.shadowNormalBias = 0.3f;
             lamp.shadowNearPlane = expedition.Units(0.15f);
             SetHighShadowResolution(lamp);
+            lampObject.AddComponent<MarsWeather.LightHaze>().reach = expedition.Units(25f);
             lamp.enabled = lampOn && Active;
         }
 

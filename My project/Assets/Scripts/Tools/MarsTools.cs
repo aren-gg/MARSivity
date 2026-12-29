@@ -230,7 +230,7 @@ namespace MarsSurvival.Tools
             if (S == null) return null;
             string text = "";
             for (int i = 0; i < SeedKind.All.Length; i++)
-                text += (i == seed ? "> " : "   ") + SeedKind.All[i].name + " seeds: " + S.seeds[i] + "\n";
+                text += (i == seed ? "<color=#FFB547>" : "<color=#9AA1A9>") + SeedKind.All[i].name + "<pos=74%>" + S.seeds[i] + "</color>\n";
             return text.TrimEnd();
         }
     }

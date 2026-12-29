@@ -34,12 +34,10 @@ namespace MarsSurvival.Base
         [Tooltip("Height of the top of the pad above the highest ground under it, real metres.")]
         [Min(0.02f)] public float padAboveGroundMeters = 0.05f;
         [Tooltip("On the 1 m HiRISE terrain, grade the ground itself into the pad (cut and fill to the median " +
-                 "ground, soft shoulders, low berms) instead of standing a block pad on it.")]
+                 "ground, only under the buildings, with soft shoulders) instead of standing a block pad on it.")]
         public bool gradeTerrain = true;
-        [Tooltip("Width of the graded shoulder between the flat pad and the natural ground, real metres.")]
+        [Tooltip("Width of the soft shoulder between the level ground at the walls and the natural ground, real metres.")]
         [Min(2f)] public float gradeShoulderMeters = 12f;
-        [Tooltip("Height of the low regolith berms pushed up around the pad, real metres.")]
-        [Min(0f)] public float bermHeightMeters = 0.7f;
 
         [Header("Interior")]
         [Tooltip("Brightness of the ceiling lights.")]
@@ -104,6 +102,16 @@ namespace MarsSurvival.Base
                 CurrentRoom = rooms[i];
                 break;
             }
+        }
+
+        /// <summary>True inside the base: a room, a tunnel or the airlock.</summary>
+        public bool Sheltered(Vector3 world)
+        {
+            Vector3 p = transform.InverseTransformPoint(world);
+            if (builder == null || p.y < -0.5f || p.y > 5f) return false;
+            foreach (MarsOutpostBuilder.Room room in builder.rooms) if (room.Contains(p.x, p.z)) return true;
+            // The tunnels between them.
+            return Mathf.Abs(p.x) < 1.2f && p.z > -8f && p.z < 14f || Mathf.Abs(p.z) < 1.2f && p.x > -8f && p.x < 8f;
         }
 
         private void TryPlace()
@@ -177,12 +185,16 @@ namespace MarsSurvival.Base
             builder.Build();
             Physics.SyncTransforms();
 
-            // Rocks are cleared from the whole pad and its sloping sides.
-            Vector3 centre = transform.TransformPoint(new Vector3(pad.CentreX, 0f, pad.CentreZ));
-            float radius = new Vector2(pad.Width, pad.Depth).magnitude * 0.5f + (graded ? 2f : padDepth * 1.6f);
-            terrain.ClearRocks(centre, radius + rockClearanceMeters);
+            // Rocks are cleared from under the buildings and off the rover's way out; the land's own keep lying elsewhere.
+            if (graded)
+            {
+                Clear(0f, 0f, 8f); Clear(-11.7f, 0f, 7.5f); Clear(14f, 0f, 9.5f); Clear(0f, -12.5f, 8.5f); Clear(0f, 16f, 6.5f); Clear(0f, 23f, 5f); Clear(26f, 0f, 7f); Clear(34f, 0f, 5f);
+            }
+            else Clear(pad.CentreX, pad.CentreZ, new Vector2(pad.Width, pad.Depth).magnitude * 0.5f + padDepth * 1.6f + rockClearanceMeters);
 
             placed = true;
+            gameObject.AddComponent<OutpostAtmosphere>().Init(this);
+            gameObject.AddComponent<AirlockSequence>().Init(this);
             if (builder.toolsMissing > 0)
             {
                 Debug.LogWarning("MarsOutpost: " + builder.toolsMissing + " tool model(s) were not found under " +
@@ -192,12 +204,12 @@ namespace MarsSurvival.Base
                       " tools. The ground rises " + riseMeters.ToString("F1") + " m across the pad.", this);
         }
 
+        private void Clear(float x, float z, float radius) { terrain.ClearRocks(transform.TransformPoint(new Vector3(x, 0f, z)), radius); }
+
         /// <summary>
-        /// Grades the 1 m terrain into the pad: the outpost is lowered so the pad top sits at the
-        /// median ground under it (cut the high side, fill the low side), the pad itself is flat,
-        /// and a shoulder with a wavy, rounded outline eases back to the natural ground, carrying a
-        /// low berm of pushed-up regolith (left open in front of the entrance). Returns false where
-        /// the terrain cannot be graded (no 1 m patch here), leaving everything unchanged.
+        /// Settles the base into the 1 m terrain: it is lowered to the median ground under it, and the soil is levelled
+        /// only beneath the buildings and their doorsteps. There is no separate pad, so boots, tyres and dust meet the
+        /// same ground here as anywhere else. Returns false where the terrain cannot be graded (no 1 m patch here).
         /// </summary>
         private bool TryGradePad(FloorRect pad, float scale)
         {
@@ -224,40 +236,47 @@ namespace MarsSurvival.Base
             settled.y = top - MarsOutpostBuilder.PadTop * scale;
             transform.position = settled;
 
-            float cx = pad.CentreX, cz = pad.CentreZ;
-            float halfX = pad.Width * 0.5f, halfZ = pad.Depth * 0.5f, corner = 6f;
-            float s = gradeShoulderMeters, berm = bermHeightMeters;
-
-            // Signed distance (metres, + outside) to the pad's rounded, slightly wavy outline,
-            // and how much berm that spot carries.
-            System.Func<Vector3, Vector2> shape = world =>
-            {
-                Vector3 p = transform.InverseTransformPoint(world);
-                float qx = Mathf.Abs(p.x - cx) - (halfX - corner), qz = Mathf.Abs(p.z - cz) - (halfZ - corner);
-                float d = new Vector2(Mathf.Max(qx, 0f), Mathf.Max(qz, 0f)).magnitude + Mathf.Min(Mathf.Max(qx, qz), 0f) - corner;
-                float angle = Mathf.Atan2(p.z - cz, p.x - cx);
-                float wave = 1.1f * Mathf.Sin(3f * angle + 1.3f) + 0.6f * Mathf.Sin(7f * angle + 0.4f) + 0.3f * Mathf.Sin(17f * angle);
-                d -= Mathf.Max(0f, d) > 0f ? wave * Mathf.Clamp01(d / 2f) : 0f;
-                // Berm: a low ridge a few metres out, open in front of the entrance and the rover track.
-                bool opening = p.z > pad.z1 - 3f && Mathf.Abs(p.x) < 9f || p.z > pad.z1 - 3f && p.x < -12f && p.x > -26f;
-                float ridge = d <= 0f ? 0f : Mathf.Exp(-Mathf.Pow((d - s * 0.3f) / (s * 0.14f), 2f));
-                float height = opening ? 0f : berm * ridge * (0.65f + 0.35f * Mathf.Sin(5f * angle + 2.1f));
-                return new Vector2(d, height);
-            };
-
+            float s = gradeShoulderMeters;
             return terrain.Grade(min, max,
                 world =>
                 {
-                    Vector2 sh = shape(world);
-                    float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(sh.x / s));
-                    return Mathf.Lerp(top, world.y, t) + sh.y * scale;
+                    Vector3 p = transform.InverseTransformPoint(world);
+                    float d = FromWalls(p);
+                    // Level right under the base; outside, the land's own shape comes back over an uneven distance.
+                    float reach = s * (0.8f + 0.5f * Mathf.PerlinNoise(p.x * 0.09f + 40f, p.z * 0.09f + 7f));
+                    float natural = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((d - LevelMargin) / reach));
+                    // Ground people have worked on is never a billiard table, and sand banks up a little against the walls.
+                    float outside = Mathf.Clamp01((d - 1f) / 2f);
+                    float uneven = (Mathf.PerlinNoise(p.x * 0.35f, p.z * 0.35f) - 0.5f) * 0.10f + (Mathf.PerlinNoise(p.x * 0.11f + 9f, p.z * 0.11f) - 0.5f) * 0.16f;
+                    return Mathf.Lerp(top + Mathf.Min(uneven, 0.05f) * outside * scale, world.y, natural);
                 },
                 world =>
                 {
-                    Vector2 sh = shape(world);
-                    float compacted = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((sh.x + 1f) / 6f));
-                    return new Vector2(compacted, berm > 0f ? sh.y / berm : 0f);
+                    // Trodden and swept close to the walls, in patches: the soil stays the land's own.
+                    Vector3 p = transform.InverseTransformPoint(world);
+                    float trodden = Mathf.Clamp01(1f - FromWalls(p) / 5f) * Mathf.SmoothStep(0f, 1f, Mathf.PerlinNoise(p.x * 0.3f + 3f, p.z * 0.3f) * 1.6f - 0.4f);
+                    return new Vector2(trodden * 0.35f, 0f);
                 });
+        }
+
+        private const float LevelMargin = 2.5f;   // level ground kept outside the walls, metres
+        // The rover's way out of the garage and the foot of the airlock's ramp, kept level too.
+        private static readonly FloorRect GarageApron = new FloorRect(21f, -3f, 29f, 3f), DoorApron = new FloorRect(-2.5f, 16f, 2.5f, 24f);
+
+        /// <summary>Metres from an outpost-local point to the nearest building or doorstep (0 inside).</summary>
+        private static float FromWalls(Vector3 p)
+        {
+            float d = new Vector2(p.x, p.z).magnitude - 6.1f;
+            d = Mathf.Min(d, Outside(MarsOutpostBuilder.Storage, p), Outside(MarsOutpostBuilder.Utilities, p));
+            d = Mathf.Min(d, Outside(MarsOutpostBuilder.Greenhouse, p), Outside(MarsOutpostBuilder.Airlock, p));
+            d = Mathf.Min(d, Outside(GarageApron, p), Outside(DoorApron, p));
+            return Mathf.Max(0f, d);
+        }
+
+        private static float Outside(FloorRect r, Vector3 p)
+        {
+            float x = Mathf.Max(r.x0 - p.x, p.x - r.x1, 0f), z = Mathf.Max(r.z0 - p.z, p.z - r.z1, 0f);
+            return Mathf.Sqrt(x * x + z * z);
         }
 
         /// <summary>Horizontal unit vector pointing up the slope at a world position, or zero on level ground.</summary>

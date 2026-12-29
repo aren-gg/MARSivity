@@ -1,0 +1,124 @@
+// The loose shards of the hologram (HubHologram). Each shard is a triangle of the globe with its own small state,
+// kept in the hologram's own space in metres. A limb that comes near knocks shards loose, the disturbed air carries
+// them (curl noise: Bridson et al., Curl-Noise for Procedural Fluid Flow, 2007), and a critically damped spring,
+// solved implicitly so that no frame time can upset it, draws them home once the way is clear.
+#pragma kernel Move
+
+struct Shard { float3 offset; float3 velocity; float angle; float spin; float heat; float wait; };
+struct Home { float3 centre; float plate; };   // plate: a random number shared by the neighbours it breaks off with
+
+#define LIMBS 14
+RWStructuredBuffer<Shard> _Shards;
+StructuredBuffer<Home> _Homes;
+float4x4 _Turn;                // how far the globe has turned
+float4 _LimbA[LIMBS];          // capsule ends, w = radius
+float4 _LimbB[LIMBS];
+float4 _LimbMoveA[LIMBS];      // how fast each end moves, metres a second
+float4 _LimbMoveB[LIMBS];
+int _Limbs, _Count;
+float _Step, _Clock, _Floor, _Wall, _Bottom, _Top;
+
+float Hash(float n) { return frac(sin(n * 78.233) * 43758.5453); }
+
+float3 Potential(float3 p)
+{
+    // Sums of turning waves: smooth, cheap and different in each part.
+    return float3(sin(p.y * 1.9 + _Clock * 0.7) + sin(p.z * 2.7 - _Clock * 0.5 + p.x),
+                  sin(p.z * 2.1 - _Clock * 0.6) + sin(p.x * 2.9 + _Clock * 0.4 + p.y),
+                  sin(p.x * 1.7 + _Clock * 0.5) + sin(p.y * 3.1 - _Clock * 0.8 + p.z));
+}
+
+float3 Curl(float3 p)          // the curl of any field has no sources or sinks, so shards never bunch up
+{
+    const float e = 0.02;
+    float3 x = Potential(p + float3(e, 0, 0)) - Potential(p - float3(e, 0, 0));
+    float3 y = Potential(p + float3(0, e, 0)) - Potential(p - float3(0, e, 0));
+    float3 z = Potential(p + float3(0, 0, e)) - Potential(p - float3(0, 0, e));
+    return float3(y.z - z.y, z.x - x.z, x.y - y.x) / (2 * e);
+}
+
+float Along(float3 p, int i)
+{
+    float3 a = _LimbA[i].xyz, d = _LimbB[i].xyz - a;
+    return saturate(dot(p - a, d) / max(dot(d, d), 1e-5));
+}
+
+[numthreads(64, 1, 1)]
+void Move(uint3 id : SV_DispatchThreadID)
+{
+    int n = (int)id.x;
+    if (n >= _Count) return;
+    Shard s = _Shards[n];
+    Home h = _Homes[n];
+    float dt = _Step, own = Hash(n + 1.0);
+    float3 home = mul((float3x3)_Turn, h.centre), p = home + s.offset;
+
+    bool clear = true;
+    float3 wake = 0;
+    for (int i = 0; i < _Limbs; i++)
+    {
+        float t = Along(p, i), r = _LimbA[i].w;
+        float3 on = lerp(_LimbA[i].xyz, _LimbB[i].xyz, t), move = lerp(_LimbMoveA[i].xyz, _LimbMoveB[i].xyz, t);
+        float3 off = p - on; float far = length(off), speed = length(move);
+        float3 out_ = far > 1e-4 ? off / far : float3(0, 1, 0);
+
+        // A fast limb breaks a ragged hole wider than itself, in whole plates; a slow one only parts the light.
+        float reach = r + 0.03 + min(speed, 6.0) * 0.12 * (0.15 + 1.25 * h.plate * h.plate);
+        bool homing = s.wait <= 0 && speed < 0.6 && dot(s.offset, s.offset) > 0.02;   // on its way back it slips past someone standing still
+        if (far < reach && !homing)
+        {
+            if (speed > 0.6)
+            {
+                float hit = saturate(speed / 4.5);
+                float3 thrown = move * (0.35 + 0.45 * h.plate) + out_ * speed * (0.38 + 0.10 * own);
+                thrown += (float3(Hash(h.plate * 91 + 1), Hash(h.plate * 91 + 2), Hash(h.plate * 91 + 3)) - 0.5) * speed * 0.7;
+                s.velocity = lerp(s.velocity, thrown, 1 - exp(-20 * dt));
+                s.spin = lerp(s.spin, (Hash(h.plate * 91 + 4) - 0.5 + (own - 0.5) * 0.25) * 13 * hit, 1 - exp(-20 * dt));
+                s.heat = max(s.heat, 0.35 + 0.65 * hit);
+                // The globe knits together from the bottom up, the way the projector draws it.
+                float up = saturate((home.y - _Bottom) / (_Top - _Bottom));
+                s.wait = max(s.wait, (0.8 + 1.7 * up + 0.5 * h.plate) * (0.25 + 0.75 * hit));
+            }
+            else { s.heat = max(s.heat, 0.3); s.wait = max(s.wait, 0.06); }
+        }
+        if (far < r + 0.015 && !homing)       // never inside the suit
+        {
+            float push = min(r + 0.015 - far, 4 * dt);
+            s.offset += out_ * push; p += out_ * push;
+            s.velocity += out_ * max(0, dot(move - s.velocity, out_));
+        }
+        wake += move * exp(-far * far * 5) * 0.30;
+        float u = Along(home, i);
+        if (distance(home, lerp(_LimbA[i].xyz, _LimbB[i].xyz, u)) < r + 0.10) clear = false;
+    }
+
+    if (s.wait > 0)                // adrift
+    {
+        if (clear) s.wait -= dt;
+        float3 air = Curl(p * 1.4) * 0.085 * saturate(s.heat * 1.4) + wake + float3(0, 0.05, 0);
+        s.velocity = lerp(s.velocity, air, 1 - exp(-2.3 * dt));
+        s.offset += s.velocity * dt;
+        s.angle += s.spin * dt;
+        s.spin *= exp(-0.7 * dt);
+        if (s.wait <= 0) { s.wait = 0; s.angle -= 6.2831853 * round(s.angle / 6.2831853); }   // the short way back
+    }
+    else if (dot(s.offset, s.offset) + dot(s.velocity, s.velocity) + s.angle * s.angle > 1e-7)
+    {
+        // Gentle while far away, firm as it nears its place.
+        float far = length(s.offset), pull = lerp(6.5, 2.6, saturate(far / 1.2)) * (0.8 + 0.4 * h.plate);
+        float f = 1 + 2 * dt * pull, k = pull * pull * dt, inv = 1 / (f + dt * k);
+        s.velocity += cross(float3(0, 1, 0), s.offset) * 1.6 * dt * saturate(far * 2);        // a slight swirl on the way in
+        float3 offset = (s.offset * f + s.velocity * dt) * inv;
+        s.velocity = (s.velocity - s.offset * k) * inv; s.offset = offset;
+        float angle = (s.angle * f + s.spin * dt) * inv;
+        s.spin = (s.spin - s.angle * k) * inv; s.angle = angle;
+        s.heat = max(saturate(far * 1.5) * s.heat, s.heat * exp(-1.6 * dt));
+    }
+    else { s.offset = 0; s.velocity = 0; s.angle = 0; s.spin = 0; s.heat = max(0, s.heat - dt); }
+
+    p = home + s.offset;           // the floor and the wall
+    if (p.y < _Floor) { s.offset.y += _Floor - p.y; s.velocity.y = abs(s.velocity.y) * 0.3; s.velocity.xz *= 0.96; }
+    float wide = length(p.xz);
+    if (wide > _Wall) { float2 back = p.xz / wide; s.offset.xz -= back * (wide - _Wall); s.velocity.xz -= back * max(0, dot(s.velocity.xz, back)) * 1.4; }
+    _Shards[n] = s;
+}

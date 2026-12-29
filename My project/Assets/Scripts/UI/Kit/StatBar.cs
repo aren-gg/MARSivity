@@ -18,9 +18,9 @@ namespace MarsTrainer.UI
             {
                 ColorBlock c = ColorBlock.defaultColorBlock;
                 c.normalColor = Color.white;
-                c.highlightedColor = new Color(1.6f, 1.65f, 1.75f, 1f);
+                c.highlightedColor = new Color(1.5f, 1.54f, 1.6f, 1f);
                 c.selectedColor = c.highlightedColor;
-                c.pressedColor = new Color(3.2f, 1.7f, 1.05f, 1f);
+                c.pressedColor = new Color(0.8f, 0.8f, 0.8f, 1f);
                 c.disabledColor = new Color(1f, 1f, 1f, 0.4f);
                 c.colorMultiplier = 1f;
                 c.fadeDuration = 0.08f;

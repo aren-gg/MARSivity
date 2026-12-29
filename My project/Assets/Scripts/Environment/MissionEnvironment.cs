@@ -133,7 +133,7 @@ namespace MarsSurvival.Simulation
                 radiationMicrograyPerHour = backgroundPerDay / 24.0 + solarEvent * particlePeak,
                 dust = dust, heat = heat, cold = cold, solarEvent = solarEvent,
                 localHour = hour, solarLongitude = astronomy.solarLongitude,
-                signal = signal, nextWindowSeconds = nextWindow,
+                signal = signal, nextWindowSeconds = nextWindow, nextDustSols = nextDust,
                 warning = solarWarning || dustWarning,
                 label = label,
                 temperatureSource = day == null ? profile.temperatureSource : profile.temperatureSource +

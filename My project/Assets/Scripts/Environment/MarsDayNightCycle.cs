@@ -18,8 +18,8 @@ namespace MarsSurvival.TimeAndWeather
     /// scales those values for the time of day. Without the weather module it scales
     /// the scene's own values captured at start. It never edits the weather module.
     ///
-    /// The weather sky draws its sun disk at a fixed direction, so that disk is
-    /// switched off and a disk that follows the real Sun is drawn here instead.
+    /// It also tells the weather sky where the Sun, stars and moons are (<see cref="MarsSky"/>)
+    /// and lays the height fog over the plain.
     ///
     /// Test keys: ] and [ step one Mars hour forward and back.
     /// </summary>
@@ -43,12 +43,22 @@ namespace MarsSurvival.TimeAndWeather
 
         [Header("Night (fractions of the daytime values)")]
         [Range(0f, 1f)] public float nightSkyBrightness = 0.06f;
+        [Tooltip("The weather sky's own night colours.")]
+        public Color nightHorizon = new Color(0.17f, 0.15f, 0.20f), nightZenith = new Color(0.055f, 0.06f, 0.105f);
         [Tooltip("Kept above real darkness so the ground stays readable.")]
-        [Range(0f, 1f)] public float nightAmbient = 0.22f;
+        [Range(0f, 1f)] public float nightAmbient = 0.95f;
 
         [Header("Sun disk")]
         [Tooltip("Apparent diameter in degrees. The real Sun from Mars is about 0.35; larger reads better.")]
         public float sunDiskDegrees = 0.6f;
+
+        [Header("Height fog")]
+        [Tooltip("Per metre at ground level in clear weather. 0.0002 dims the ground 3 km away by about 45%.")]
+        [Min(0f)] public float hazeDensity = 0.0002f;
+        [Tooltip("Metres up over which the haze thins to about a third.")]
+        [Min(1f)] public float hazeHeight = 170f;
+        [Tooltip("Density added by a full dust storm.")]
+        [Min(0f)] public float stormHaze = 0.0132f;
 
         /// <summary>Simulated UTC instant as Unix seconds.</summary>
         public double UnixNow { get; private set; }
@@ -65,15 +75,9 @@ namespace MarsSurvival.TimeAndWeather
         public Vector3 SunDirection { get; private set; }
         public DateTime UtcNow { get { return DateTimeOffset.FromUnixTimeMilliseconds((long)(UnixNow * 1000.0)).UtcDateTime; } }
 
-        private const float GlowQuadScale = 12f; // the quad is this many disk diameters wide, for the glow
-
         private bool started;
         private Color baseFog, baseAmbientLight, baseAmbientSky, baseAmbientEquator, baseAmbientGround, baseSunColor;
         private float baseSunIntensity;
-        private Transform disk;
-        private Material diskMaterial;
-        private Texture2D diskTexture;
-        private Mesh diskMesh;
 
         private void Start()
         {
@@ -117,7 +121,6 @@ namespace MarsSurvival.TimeAndWeather
                 start += shift / 24.0 * MarsTime.SolSeconds;
             }
             UnixNow = start;
-            CreateSunDisk();
             started = true;
             Refresh();
         }
@@ -192,7 +195,6 @@ namespace MarsSurvival.TimeAndWeather
             bool weatherOwns = weather != null && weather.isActiveAndEnabled && weather.controlAtmosphere;
             float cold = weatherOwns ? weather.ColdAmount : 0f;
             float dust = weather != null ? weather.DustAmount : 0f;
-            float solar = weather != null ? weather.SolarAmount : 0f;
 
             // The weather module's Cold Night look is already dark, so do not darken it twice.
             float skyScale = Mathf.Lerp(nightSkyBrightness, 1f, SkyLight);
@@ -211,14 +213,18 @@ namespace MarsSurvival.TimeAndWeather
 
             if (weatherOwns)
             {
-                RenderSettings.fogColor = Twilight(RenderSettings.fogColor, twilight) * skyScale;
-                RenderSettings.ambientLight *= ambientScale;
                 Material sky = RenderSettings.skybox;
+                RenderSettings.ambientLight = Color.Lerp(RenderSettings.ambientLight * new Color(0.62f, 0.72f, 1f) * ambientScale, RenderSettings.ambientLight, SkyLight);
                 if (sky != null && sky.HasProperty("_Horizon"))
                 {
-                    sky.SetColor("_Horizon", Twilight(sky.GetColor("_Horizon"), twilight) * skyScale);
-                    sky.SetColor("_Zenith", sky.GetColor("_Zenith") * skyScale);
-                    sky.SetFloat("_SunStrength", 0f); // its disk has a fixed direction; ours follows the Sun
+                    Color horizon = Color.Lerp(nightHorizon, Twilight(sky.GetColor("_Horizon"), twilight), SkyLight);
+                    sky.SetColor("_Horizon", horizon);
+                    sky.SetColor("_Zenith", Color.Lerp(nightZenith, sky.GetColor("_Zenith"), SkyLight));
+                    RenderSettings.fogColor = horizon;
+                    float dark = Mathf.Clamp01(1f - SkyLight * 1.6f);
+                    MarsSky.Show(sky, SunDirection, 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3f, 22f, elevation)), SkyLight, dark * (1f - dust), sunDiskDegrees);
+                    MarsSky.Heavens(UnixNow, LatLon.x, LatLon.y, SunDirection, terrain != null ? Quaternion.Inverse(terrain.transform.rotation) : Quaternion.identity);
+                    LayHaze(dust);
                 }
             }
             else
@@ -236,8 +242,6 @@ namespace MarsSurvival.TimeAndWeather
                 sun.intensity = (weatherSetsSun ? sun.intensity : baseSunIntensity) * sunScale;
                 sun.color = (weatherSetsSun ? sun.color : baseSunColor) * sunTint;
             }
-
-            UpdateSunDisk(elevation, dust, solar, sunTint);
         }
 
         private static Color Twilight(Color color, float twilight)
@@ -247,87 +251,17 @@ namespace MarsSurvival.TimeAndWeather
             return Color.Lerp(color, blue, twilight * 0.45f);
         }
 
-        // ------------------------------------------------------------------ sun disk
+        private float hazeBase = float.NaN;
 
-        private void CreateSunDisk()
+        /// <summary>The haze lies on the plain round the base; going below that, it lies on the ground under the viewer.</summary>
+        private void LayHaze(float dust)
         {
-            Shader shader = Shader.Find("Sprites/Default");
-            if (shader == null) return;
-
-            const int size = 128;
-            float coreRadius = 1f / GlowQuadScale; // as a fraction of the half-width
-            diskTexture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            diskTexture.wrapMode = TextureWrapMode.Clamp;
-            Color32[] pixels = new Color32[size * size];
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = (x + 0.5f) / size * 2f - 1f, dy = (y + 0.5f) / size * 2f - 1f;
-                    float r = Mathf.Sqrt(dx * dx + dy * dy);
-                    float core = 1f - Mathf.SmoothStep(coreRadius * 0.8f, coreRadius * 1.2f, r);
-                    float glow = Mathf.Exp(-r * 7f) * 0.55f * Mathf.Clamp01(1f - r);
-                    byte alpha = (byte)(Mathf.Clamp01(Mathf.Max(core, glow)) * 255f);
-                    pixels[y * size + x] = new Color32(255, 255, 255, alpha);
-                }
-            }
-            diskTexture.SetPixels32(pixels);
-            diskTexture.Apply(false, true);
-
-            diskMaterial = new Material(shader);
-            diskMaterial.mainTexture = diskTexture;
-
-            diskMesh = new Mesh();
-            diskMesh.name = "Sun Disk";
-            diskMesh.vertices = new[]
-            {
-                new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f),
-                new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f),
-            };
-            diskMesh.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
-            diskMesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-
-            GameObject go = new GameObject("Sun Disk");
-            go.transform.SetParent(transform, false);
-            go.AddComponent<MeshFilter>().sharedMesh = diskMesh;
-            MeshRenderer renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = diskMaterial;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
-            disk = go.transform;
-        }
-
-        private void UpdateSunDisk(float elevation, float dust, float solar, Color tint)
-        {
-            if (disk == null) return;
-            Camera cam = Camera.main;
-            float visible = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-2f, 1f, elevation)) * (1f - dust * 0.85f);
-            if (cam == null || visible <= 0.001f)
-            {
-                if (disk.gameObject.activeSelf) disk.gameObject.SetActive(false);
-                return;
-            }
-            if (!disk.gameObject.activeSelf) disk.gameObject.SetActive(true);
-
-            // Just inside the far plane, so terrain in front of the Sun hides it.
-            float distance = cam.farClipPlane * 0.9f;
-            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 1.2f);
-            float flare = solar * (0.6f + 0.4f * pulse);
-            float width = 2f * distance * Mathf.Tan(sunDiskDegrees * GlowQuadScale * 0.5f * Mathf.Deg2Rad);
-            disk.position = cam.transform.position + SunDirection * distance;
-            disk.rotation = Quaternion.LookRotation(SunDirection, Vector3.up);
-            disk.localScale = Vector3.one * width * (1f + 0.5f * flare);
-
-            Color color = tint * (1.6f + 1.4f * flare);
-            color.a = visible;
-            diskMaterial.color = color;
-        }
-
-        private void OnDestroy()
-        {
-            if (diskMaterial != null) Destroy(diskMaterial);
-            if (diskTexture != null) Destroy(diskTexture);
-            if (diskMesh != null) Destroy(diskMesh);
+            if (terrain == null || !terrain.IsReady || terrain.viewer == null) { MarsSky.Haze(0f, 1f, 0f, 1f - SkyLight); return; }
+            float ground = terrain.GetGroundY(terrain.viewer.position);
+            if (float.IsNaN(hazeBase)) hazeBase = ground;
+            // Thickest in the cold still air round sunrise and sunset. A storm lifts it higher.
+            float still = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(5f, 35f, Mathf.Abs((float)Now.sunElevation)));
+            MarsSky.Haze(hazeDensity * (1f + still) + stormHaze * dust, hazeHeight * (1f + 0.5f * dust), Mathf.Min(hazeBase, ground), 1f - SkyLight);
         }
     }
 }

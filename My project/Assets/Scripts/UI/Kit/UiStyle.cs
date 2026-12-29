@@ -6,24 +6,39 @@ namespace MarsTrainer.UI
 {
     /// <summary>
     /// The type rules shared by every screen. Labels and titles are tracked capitals in Chakra Petch
-    /// SemiBold; numbers are SemiBold; body text is Chakra Petch Medium. Section IDs are cyan with an
-    /// underline, like the signs over the base's doors.
+    /// SemiBold; numbers are SemiBold; body text is Chakra Petch Medium. Text that stands
+    /// on the world itself gets a dark outline (<see cref="Readable"/>).
     /// </summary>
     public static class UiStyle
     {
-        // The HUD type scale (reference pixels at 1920x1080). Use these instead of loose numbers.
-        public const float Caption = 11f;   // gauge scales, fine print
-        public const float Label = 13f;     // tracked-capital labels
-        public const float Body = 16f;      // HUD body text
-        public const float Lead = 18f;      // messages, current task
-        public const float Heading = 22f;   // console card headings
-        public const float Title = 28f;     // window titles
-        public const float Display = 44f;   // the hero readout
+        // The type scale (reference pixels at 1920x1080). Nothing on screen is smaller than Label.
+        public const float Label = 18f;     // tracked-capital labels, small print
+        public const float Body = 20f;      // running text
+        public const float Lead = 23f;      // messages, prompts, buttons
+        public const float Heading = 28f;   // headings
+        public const float Title = 54f;     // window titles
+        public const float Display = 68f;   // the hero readout
+
+        /// <summary>A key cap: the key's name in dark ink on a light chip.</summary>
+        public static RectTransform KeyCap(Transform parent, string key, float height = 34f)
+        {
+            RectTransform cap = Rect("Key " + key, parent, 0f, 0f, 0f, 0f);
+            FacetedImage face = cap.gameObject.AddComponent<FacetedImage>();
+            face.KeepAlpha = true; face.color = UiTheme.Text; face.raycastTarget = false;
+            TMP_Text text = Text(cap, key, height * 0.62f, UiTheme.Ink);
+            text.alignment = TextAlignmentOptions.Center;
+            text.rectTransform.anchorMax = Vector2.one;
+            cap.sizeDelta = new Vector2(Mathf.Max(height, text.GetPreferredValues(key).x + height * 0.6f), height);
+            return cap;
+        }
+
+        /// <summary>Changing a text's font drops its outline, so only change it when it is another font.</summary>
+        private static void Strong(TMP_Text text) { if (text.font != UiTypeface.Strong) text.font = UiTypeface.Strong; }
 
         /// <summary>A title: SemiBold in normal case (capitals are kept for short labels only).</summary>
         public static void Titled(TMP_Text text)
         {
-            text.font = UiTypeface.Strong;
+            Strong(text);
             text.fontStyle &= ~(FontStyles.UpperCase | FontStyles.Italic);
             text.characterSpacing = 0.5f;
         }
@@ -31,52 +46,43 @@ namespace MarsTrainer.UI
         /// <summary>A number readout: SemiBold, upright.</summary>
         public static void Readout(TMP_Text text)
         {
-            text.font = UiTypeface.Strong;
+            Strong(text);
             text.fontStyle &= ~(FontStyles.Italic | FontStyles.UpperCase);
         }
 
         /// <summary>A label or title: SemiBold tracked capitals.</summary>
         public static void Caps(TMP_Text text, float spacing = 4f)
         {
-            text.font = UiTypeface.Strong;
+            Strong(text);
             text.fontStyle |= FontStyles.UpperCase;
             text.characterSpacing = spacing;
         }
 
-        /// <summary>
-        /// A cyan ID label with a cyan underline, like the signs over the doors (COMMAND-01, GARAGE-03),
-        /// anchored at the top left of <paramref name="parent"/> at (x, y) below its top edge.
-        /// </summary>
-        public static TMP_Text Id(RectTransform parent, string value, float size, float x, float y)
-        {
-            TMP_Text text = Text(parent, value, size, UiTheme.Info);
-            Caps(text, size * 0.18f);
-            float width = text.GetPreferredValues(value.ToUpperInvariant()).x + 2f;
-            RectTransform r = text.rectTransform;
-            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0f, 1f);
-            r.anchoredPosition = new Vector2(x, -y);
-            r.sizeDelta = new Vector2(width, size * 1.3f);
-            RectTransform rule = Rect("Underline", parent, 0f, 1f, 0f, 1f);
-            rule.pivot = new Vector2(0f, 1f);
-            rule.anchoredPosition = new Vector2(x, -y - size * 1.4f);
-            rule.sizeDelta = new Vector2(width, 2f);
-            Image line = rule.gameObject.AddComponent<Image>();
-            line.color = UiTheme.Info;
-            line.raycastTarget = false;
-            return text;
-        }
+        private static readonly System.Collections.Generic.Dictionary<TMP_FontAsset, Material> outlined = new System.Collections.Generic.Dictionary<TMP_FontAsset, Material>();
 
-        /// <summary>The dark outline that keeps floating HUD text readable over bright ground.</summary>
+        /// <summary>
+        /// The dark outline that keeps floating HUD text readable over bright ground. All such text shares one
+        /// material per font, so it is drawn together, and it can be set before the text is first shown.
+        /// </summary>
         public static void Readable(TMP_Text text)
         {
-            text.outlineWidth = 0.2f;
-            text.outlineColor = new Color32(10, 12, 14, 220);
+            Material m;
+            if (!outlined.TryGetValue(text.font, out m) || m == null)
+            {
+                m = new Material(text.font.material) { name = text.font.name + " outlined", hideFlags = HideFlags.DontSave };
+                m.EnableKeyword(ShaderUtilities.Keyword_Outline);
+                m.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.17f);
+                m.SetFloat(ShaderUtilities.ID_FaceDilate, 0.08f);
+                m.SetColor(ShaderUtilities.ID_OutlineColor, new Color(0.04f, 0.047f, 0.055f, 0.8f));
+                outlined[text.font] = m;
+            }
+            text.fontSharedMaterial = m;
         }
 
         private static TMP_Text Text(RectTransform parent, string value, float size, Color color)
         {
             TextMeshProUGUI text = Rect("Text", parent, 0f, 0f, 0f, 1f).gameObject.AddComponent<TextMeshProUGUI>();
-            text.font = UiTypeface.Strong;   // before Readable: its outline makes a material for this font's atlas
+            text.font = UiTypeface.Strong;
             text.text = value;
             text.fontSize = size;
             text.color = color;
@@ -84,14 +90,7 @@ namespace MarsTrainer.UI
             text.enableWordWrapping = false;
             text.overflowMode = TextOverflowModes.Overflow;
             text.raycastTarget = false;
-            Readable(text);
             return text;
-        }
-
-        private static void Span(RectTransform rect, float x, float width)
-        {
-            rect.offsetMin = new Vector2(x, 0f);
-            rect.offsetMax = new Vector2(x + width, 0f);
         }
 
         private static RectTransform Rect(string name, Transform parent, float x0, float y0, float x1, float y1)

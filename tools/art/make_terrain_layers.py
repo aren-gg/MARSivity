@@ -71,6 +71,48 @@ def voronoi(rng, cells: int):
     return f1, f2 - f1, idv
 
 
+def pebbles(rng):
+    """Whole stones scattered on the wrapped tile, none cut off or overlapping.
+
+    Returns per texel: coverage 0..1, height 0..1, tone index and brightness."""
+    cover, rise = np.zeros((N, N)), np.zeros((N, N))
+    tone, shade = np.zeros((N, N), int), np.ones((N, N))
+    # Stones gather in small clusters. Nothing broader: it would show as a grid where the tile repeats.
+    patches = fft_noise(rng, 0.5, 6, 14)
+    # Mostly small stones, a few large: radii in texels (3 mm each), the largest placed first.
+    radii = np.sort(4.5 * rng.random(9000) ** -0.42)[::-1]
+    radii = radii[radii < 22]
+    placed = np.zeros((0, 3))
+    for r in radii:
+        x, y = rng.random(2) * N
+        if rng.random() > 0.12 + 1.3 * np.clip(patches[int(y), int(x)] - 0.35, 0, 1):
+            continue
+        gap = np.abs(placed[:, :2] - (x, y))
+        gap = np.hypot(*np.minimum(gap, N - gap).T)
+        if np.any(gap < (placed[:, 2] + r) * 1.02):
+            continue
+        placed = np.vstack([placed, (x, y, r)])
+
+        reach = int(r) + 3
+        ix, iy = np.meshgrid(np.arange(int(x) - reach, int(x) + reach + 1), np.arange(int(y) - reach, int(y) + reach + 1))
+        dx, dy = ix - x, iy - y
+        turn, aspect = rng.random() * np.pi, 0.62 + 0.38 * rng.random()
+        u, v = dx * np.cos(turn) + dy * np.sin(turn), (dy * np.cos(turn) - dx * np.sin(turn)) / aspect
+        angle = np.arctan2(v, u)
+        outline = 0.86 + sum(a * np.cos(k * angle + p) for k, a, p in
+                             zip((2, 3, 5), rng.random(3) * (0.06, 0.05, 0.03), rng.random(3) * 2 * np.pi))
+        d = np.hypot(u, v) / (r * outline)
+        inside = np.clip((1 - d) * r * 0.6 + 0.5, 0, 1)
+        dome = np.minimum(np.sqrt(np.clip(1 - d * d, 0, 1)) * 1.15, 0.72 + 0.28 * (1 - d))   # worn, low tops
+        top = np.clip(dome, 0, 1) * min(1, 0.4 + r / 28)
+        at = (iy % N, ix % N)
+        here = inside > cover[at]
+        kind, light = rng.choice(4, p=(0.34, 0.24, 0.28, 0.14)), 0.88 + 0.24 * rng.random()
+        for field, value in ((cover, inside), (rise, top), (tone, kind), (shade, light)):
+            field[at] = np.where(here, value, field[at])
+    return cover, rise, tone, shade
+
+
 def normal_map(h: np.ndarray, strength: float) -> np.ndarray:
     """Tangent-space normals from a 0..1 height field (row 0 = top = +V)."""
     du = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5 * strength
@@ -278,16 +320,17 @@ def main() -> int:
     alb = colorize(base, h, ids, fine, 0.6 * CLAY_SAND + 0.4 * TERRACOTTA, 0.7 * crack_dust)
     save_layer("bedrock", alb, h, 9.0, 0.22 * plates + 0.06)
 
-    # Gravel: pebble lag, rounded clasts over dark sand.
-    f1, edge, ids = voronoi(rng, 38)
-    pebble = np.clip(1 - f1 / 0.55, 0, 1) ** 0.6 * (ids > 0.25)
-    h = 0.75 * pebble + 0.25 * fine
+    # Gravel: pebble lag, whole stones of mixed sizes over dark sand.
+    stone, rise, tone, shade = pebbles(rng)
+    h = 0.75 * rise + 0.25 * fine
     base = 0.6 * TERRACOTTA + 0.4 * DEEP_PURPLE
-    peb_col = np.where((ids > 0.7)[..., None], (0.5 * MAUVE + 0.5 * DEEP_PURPLE)[None, None, :],
-                       (0.7 * TERRACOTTA + 0.3 * WARM_ORANGE)[None, None, :])
-    alb = colorize(base, h, ids, fine)
-    alb = alb * (1 - pebble[..., None]) + peb_col * (0.8 + 0.3 * h[..., None]) * pebble[..., None]
-    save_layer("gravel", np.clip(alb, 0, 1), h, 8.0, 0.05 + 0.2 * pebble)
+    tones = np.array([0.85 * TERRACOTTA + 0.15 * WARM_ORANGE, 0.35 * MAUVE + 0.4 * DEEP_PURPLE + 0.25 * TERRACOTTA,
+                      0.75 * TERRACOTTA + 0.25 * DEEP_PURPLE, 0.75 * TERRACOTTA + 0.25 * CLAY_SAND])
+    alb = colorize(base, h, fft_noise(rng, 0.5, 8, 24), fine, TERRACOTTA, 0.35 * fft_noise(rng, 0.5, 8, 32))
+    alb = alb * (0.72 + 0.28 * cavity(h))[..., None]   # contact shadow round the stones
+    peb = tones[tone] * (shade * (0.76 + 0.22 * rise + 0.10 * fine))[..., None]
+    alb = alb * (1 - stone[..., None]) + peb * stone[..., None]
+    save_layer("gravel", np.clip(alb, 0, 1), h, 8.0, 0.05 + 0.12 * stone)
     return 0
 
 

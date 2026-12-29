@@ -8,7 +8,7 @@ namespace MarsSurvival.Integration
 {
     /// <summary>
     /// When a scene with a MarsTerrain starts, adds the Mars clock and day-night cycle,
-    /// the weather schedule and the clock info tab, and connects them to the terrain,
+    /// the wind, the weather schedule and the clock info tab, and connects them to the terrain,
     /// the sun and the weather module. Nothing is added if a MarsDayNightCycle is
     /// already in the scene, so a hand-placed setup wins.
     ///
@@ -72,6 +72,8 @@ namespace MarsSurvival.Integration
             cycle.terrain = terrain;
             cycle.sun = sun;
             cycle.weather = weather;
+            environment.AddComponent<MarsAir>().cycle = cycle;
+            environment.AddComponent<MarsStormFront>().cycle = cycle;
             MarsWeatherSchedule schedule = environment.AddComponent<MarsWeatherSchedule>();
             schedule.cycle = cycle;
             schedule.weather = weather;

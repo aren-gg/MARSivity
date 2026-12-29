@@ -271,64 +271,7 @@ def toolshed():
     return root
 
 
-# ------------------------------------------------------------------ hub centrepiece and water pump
-def oxygen_tree():
-    """The hub's centrepiece, a spirit tree that makes the base's oxygen: a real gnarled tree (Poly
-    Haven's "Jacaranda Tree", Rico Cilliers, CC0, cut down to tools/blender/assets/jacaranda_lite.glb)
-    drawn up to ~7.5 m under the skylight, with glowing teal leaves, glowing blossoms on the branch
-    tips, light motes rising and glowing veins in the planter's soil. Origin on the floor."""
-    import random
-    rnd = random.Random(11)
-    root = empty("OxygenTree")
-    GUN, WHITE, SOIL = mat("Metal", "3A3D44", 0.35), mat("Mat", "E4E1DA", 0.5), mat("Mat", "2B211C", 0.95)
-    CYAN, VEIN, MOTE = mat("Glow", "3FE0FF"), mat("Glow", "5FFFD0"), mat("Glow", "C8FFF0")
-    obj("Planter", cyl(1.9, 0.6, (0, 0, 0.3), seg=64), WHITE, root)
-    obj("Planter rim", cyl(1.95, 0.08, (0, 0, 0.62), seg=64), GUN, root)
-    obj("Rim light", cyl(1.97, 0.03, (0, 0, 0.5), seg=64), CYAN, root)
-    obj("Soil", cyl(1.85, 0.03, (0, 0, 0.665), seg=64), SOIL, root)   # top 0.68, clear of the rim top (0.66): no z-fight
-    for k in range(12):   # glowing veins in the soil, out from the trunk
-        a = k * 2 * math.pi / 12 + rnd.uniform(-0.1, 0.1)
-        v = rbox((1.3, 0.035, 0.012), (0.9 * math.cos(a), 0.9 * math.sin(a), 0.69), 0)
-        bmesh.ops.rotate(v, matrix=Matrix.Rotation(a, 3, "Z"), verts=v.verts, cent=Vector((0.9 * math.cos(a), 0.9 * math.sin(a), 0.69)))
-        obj("Root vein", v, VEIN, root)
-    for k in range(6):
-        a = k * math.pi / 3   # 0, 60, 120...: clear of the OXYGEN lettering at 90 and 270
-        v = rbox((0.6, 0.06, 0.18), (1.92 * math.cos(a), 1.92 * math.sin(a), 0.3), 0.01)
-        bmesh.ops.rotate(v, matrix=Matrix.Rotation(a + math.pi / 2, 3, "Z"), verts=v.verts, cent=Vector((1.92 * math.cos(a), 1.92 * math.sin(a), 0.3)))
-        obj("Vent", v, CYAN, root)
-        bpy.context.view_layer.update()
-    # The tree, drawn up tall and slender to rise toward the skylight.
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "tools/blender/assets/jacaranda_lite.glb"))
-    tree = []
-    for o in [o for o in bpy.data.objects if o not in before]:
-        if o.type != "MESH": bpy.data.objects.remove(o, do_unlink=True); continue
-        o.data.transform(Matrix.Translation((0, 0, 0.62)) @ Matrix.Diagonal((1.0, 1.0, 1.35, 1)))
-        o.parent = root; o.matrix_parent_inverse.identity(); o.location = (0, 0, 0); o.rotation_euler = (0, 0, 0)
-        tree.append(o)
-        if "leaves" in o.name.lower():
-            for m in o.data.materials:
-                m.name = "Spirit leaves"   # the game lights these teal (MarsWorldTasks.Model)
-                b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-                b.inputs["Emission Color"].default_value = (0.2, 1.0, 0.8, 1); b.inputs["Emission Strength"].default_value = 0.8
-    # Glowing blossoms nestled in the crown, on the branch tips.
-    crown = [v.co.copy() for o in tree if "branch" in o.name.lower() for v in o.data.vertices]
-    crown = [p for p in crown if p.z > 3.6]
-    rnd.shuffle(crown)
-    for p in crown[:90]:
-        obj("Blossom", ellipsoid((rnd.uniform(0.04, 0.08),) * 3, p, seg=8), MOTE, root)
-    for k in range(60):   # light motes drifting up through the crown
-        a = rnd.uniform(0, 2 * math.pi); r = rnd.uniform(0.4, 3.0)
-        obj("Light mote", ellipsoid((0.045,) * 3, (r * math.cos(a), r * math.sin(a), rnd.uniform(1.2, 8.0)), seg=6), MOTE, root)
-    for side in (-1, 1):   # OXYGEN on the planter, front and back
-        bpy.ops.object.text_add(location=(0, side * 1.91, 0.32)); t = bpy.context.object
-        t.data.body = "OXYGEN"; t.data.align_x = "CENTER"; t.data.align_y = "CENTER"; t.data.size = 0.22; t.data.extrude = 0.004
-        t.rotation_euler = (math.radians(90), 0, 0 if side < 0 else math.pi); t.data.materials.append(CYAN); t.parent = root
-        bpy.ops.object.select_all(action="DESELECT"); t.select_set(True); bpy.context.view_layer.objects.active = t
-        bpy.ops.object.convert(target="MESH")
-    return root
-
-
+# ------------------------------------------------------------------ water pump
 def water_pump():
     """The water station: a pump drawing melt water up from the ice below into a clear tank, with a
     tap where you fill up. 2.2 m wide, facing -Y, origin on the floor."""
@@ -732,7 +675,7 @@ def export(root, name):
     walk(root)
     bpy.context.view_layer.objects.active = root
     bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, name + ".fbx"), use_selection=True, object_types={"MESH", "EMPTY"},
-                             path_mode="COPY", embed_textures=True,   # the jacaranda keeps its own textures
+                             
                              apply_scale_options="FBX_SCALE_UNITS", axis_forward="-Z", axis_up="Y",
                              bake_space_transform=True, mesh_smooth_type="FACE", add_leaf_bones=False)
 
@@ -787,7 +730,7 @@ def build_all():
         item.location.x = 0; bpy.context.view_layer.update()
         export(item, name)
         item.location.x = 6 + len(name) * 0.1
-    for name, fn, x in (("OxygenTree", oxygen_tree, 10), ("WaterPump", water_pump, 16)):
+    for name, fn, x in (("WaterPump", water_pump, 16),):
         piece = fn(); bpy.context.view_layer.update()
         export(piece, name)
         piece.location.x = x

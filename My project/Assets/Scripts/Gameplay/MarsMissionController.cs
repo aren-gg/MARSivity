@@ -39,7 +39,9 @@ namespace MarsSurvival.Gameplay
         private WeatherEvent shownWeather;
         private float shownStrength;
         private bool legacyHudHidden;
-        private string SavePath { get { return Path.Combine(Application.persistentDataPath, "garden.json"); } }
+        /// <summary>Headless and QA runs keep their own save, so they never overwrite the player's.</summary>
+        private static readonly bool Automated = Application.isBatchMode || Array.IndexOf(System.Environment.GetCommandLineArgs(), "--qa") >= 0;
+        private string SavePath { get { return Path.Combine(Automated ? Application.temporaryCachePath : Application.persistentDataPath, "garden.json"); } }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { Instance = null; }
@@ -181,7 +183,7 @@ namespace MarsSurvival.Gameplay
             if (Simulation == null || !IsRunning) return;
             try
             {
-                Directory.CreateDirectory(Application.persistentDataPath); File.WriteAllText(SavePath + ".tmp", JsonUtility.ToJson(Simulation.State, true));
+                Directory.CreateDirectory(Path.GetDirectoryName(SavePath)); File.WriteAllText(SavePath + ".tmp", JsonUtility.ToJson(Simulation.State, true));
                 if (File.Exists(SavePath)) File.Replace(SavePath + ".tmp", SavePath, SavePath + ".bak"); else File.Move(SavePath + ".tmp", SavePath);
                 Notice = "Saved.";
             }

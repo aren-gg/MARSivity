@@ -20,20 +20,20 @@ namespace MarsSurvival.Tools
             if (rack != null)
             {
                 title = rack.DisplayName;
-                body = "Press E to add it to your hotbar.\n" + MarsToolPickup.UseOf(rack.toolId);
+                body = MarsToolPickup.UseOf(rack.toolId);
                 return true;
             }
 
             MarsTaskTarget use = mission.Tools.AimedUse;
             if (use == null) return false;
             title = use.name;
-            body = "Press E to " + mission.Tools.UseLabel + ".";
-            if (use.kind == MarsTaskTarget.Kind.Bunk) body += "\nTime runs fast until morning; your plants keep growing.";
+            body = "";
+            if (use.kind == MarsTaskTarget.Kind.Bunk) body = "Time runs fast until morning; your plants keep growing.";
             if (use.kind == MarsTaskTarget.Kind.Food)
             {
                 int crops = 0;
                 foreach (int n in mission.Simulation.State.basket) crops += n;
-                body += "\nCrops in your basket: " + crops;
+                body = "Crops in your basket: " + crops;
             }
             return true;
         }

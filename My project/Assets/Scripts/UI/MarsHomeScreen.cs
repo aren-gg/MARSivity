@@ -66,7 +66,7 @@ namespace MarsSurvival.UI
         private Vector3 fallbackTarget;
 
         private TMP_FontAsset font;
-        private Sprite roundFill, roundRing;
+        private Sprite roundFill;
         private GameObject menuCanvas;
         private Image fade;
         /// <summary>A modal card (How to play, Credits) with its backdrop and fade.</summary>
@@ -180,7 +180,6 @@ namespace MarsSurvival.UI
             font = MarsTrainer.UI.UiTypeface.Font;
             if (font == null) font = TMP_Settings.defaultFontAsset;
             roundFill = MarsTrainer.UI.UiTheme.Slot(false);
-            roundRing = MarsTrainer.UI.UiTheme.Slot(true);
             EnsureEventSystem();
             BuildFade();
             BuildMenu();
@@ -402,9 +401,10 @@ namespace MarsSurvival.UI
             Transform root = menuCanvas.transform;
             Color orange = MarsTrainer.UI.UiTheme.Accent;
 
-            // A light, even shade so the title and buttons read over the base.
-            Image shade = NewRect("Shade", root).gameObject.AddComponent<Image>();
-            shade.color = WithAlpha(MarsTrainer.UI.UiTheme.Ink, 0.35f);
+            // Dark on the left where the words stand, clear over the base.
+            RawImage shade = NewRect("Shade", root).gameObject.AddComponent<RawImage>();
+            shade.texture = SideShade();
+            shade.color = MarsTrainer.UI.UiTheme.Ink;
             shade.raycastTarget = false;
             Stretch(shade.rectTransform);
 
@@ -412,7 +412,7 @@ namespace MarsSurvival.UI
             RectTransform column = NewRect("Menu", root);
             column.anchorMin = column.anchorMax = column.pivot = new Vector2(0f, 1f);
             column.sizeDelta = new Vector2(900f, 600f);
-            column.anchoredPosition = new Vector2(120f, -150f);
+            column.anchoredPosition = new Vector2(120f, -300f);
             menuGroup = column.gameObject.AddComponent<CanvasGroup>();
 
             float y = 0f;
@@ -424,14 +424,14 @@ namespace MarsSurvival.UI
             title.enableWordWrapping = false;
             title.outlineWidth = 0.08f;
             title.outlineColor = new Color32(21, 24, 28, 140);
-            Place(title.rectTransform, ref y, 900f, 130f, 50f, index++);
+            Place(title.rectTransform, ref y, 900f, 130f, 60f, index++);
 
             RectTransform start = MakeButton(column, "Start mission", ButtonStyle.Primary, StartMission);
-            Place(start, ref y, 340f, 62f, 14f, index++);
+            Place(start, ref y, 420f, 64f, 6f, index++);
             RectTransform how = MakeButton(column, "How to play", ButtonStyle.Secondary, () => Show(help));
-            Place(how, ref y, 340f, 62f, 14f, index++);
+            Place(how, ref y, 420f, 64f, 6f, index++);
             RectTransform credit = MakeButton(column, "Credits", ButtonStyle.Secondary, () => Show(credits));
-            Place(credit, ref y, 340f, 62f, 0f, index++);
+            Place(credit, ref y, 420f, 64f, 0f, index++);
 
             BuildHelp(root);
             BuildCredits(root);
@@ -449,7 +449,7 @@ namespace MarsSurvival.UI
             RectTransform dimRect = NewRect("Backdrop", overlay);
             Stretch(dimRect);
             Image dim = dimRect.gameObject.AddComponent<Image>();
-            dim.color = WithAlpha(purple, 0.72f);
+            dim.color = WithAlpha(purple, 0.5f);
             Button dimButton = dimRect.gameObject.AddComponent<Button>();
             dimButton.transition = Selectable.Transition.None;
             dimButton.navigation = new Navigation { mode = Navigation.Mode.None };
@@ -457,12 +457,13 @@ namespace MarsSurvival.UI
 
             o.card = NewRect("Card", overlay);
             o.card.sizeDelta = size;
-            Image card = o.card.gameObject.AddComponent<Image>();
-            card.sprite = roundFill;
-            card.type = Image.Type.Sliced;
-            card.color = WithAlpha(Color.Lerp(purple, MarsTrainer.UI.UiTheme.Hover, 0.12f), 1f);
+            var card = o.card.gameObject.AddComponent<MarsTrainer.UI.FacetedImage>();
+            card.KeepAlpha = true;
+            card.Style = MarsTrainer.UI.FacetedImage.Look.Glass;
+            card.color = WithAlpha(MarsTrainer.UI.UiTheme.Panel, 0.95f);
+            overlay.gameObject.AddComponent<MarsTrainer.UI.UiGlass>();
 
-            TMP_Text headingText = NewText(o.card, heading, 40, MarsTrainer.UI.UiTheme.Accent, FontStyle.Bold, TextAnchor.UpperLeft);
+            TMP_Text headingText = NewText(o.card, heading, 46, MarsTrainer.UI.UiTheme.Text, FontStyle.Bold, TextAnchor.UpperLeft);
             TopLeft(headingText.rectTransform, new Vector2(64f, -56f), new Vector2(700f, 50f));
 
             RectTransform close = MakeButton(o.card, "Got it", ButtonStyle.Primary, () => o.open = false);
@@ -481,6 +482,7 @@ namespace MarsSurvival.UI
             Color pink = MarsTrainer.UI.UiTheme.Text;
             help = MakeOverlay(root, "How To Play", "How to play", new Vector2(860f, 960f));
             RectTransform helpCard = help.card;
+            help.group.gameObject.SetActive(true);    // text can only be measured while it is on
 
             string[,] rows =
             {
@@ -499,20 +501,12 @@ namespace MarsSurvival.UI
             for (int i = 0; i < rows.GetLength(0); i++)
             {
                 float rowY = -136f - i * 46f;
-                RectTransform chip = NewRect("Key", helpCard);
-                TopLeft(chip, new Vector2(64f, rowY), new Vector2(170f, 38f));
-                Image chipImage = chip.gameObject.AddComponent<Image>();
-                chipImage.sprite = roundRing;
-                chipImage.type = Image.Type.Sliced;
-                chipImage.pixelsPerUnitMultiplier = 1.6f;
-                chipImage.color = WithAlpha(pink, 0.55f);
-                TMP_Text key = NewText(chip, rows[i, 0], 22, pink, FontStyle.Bold, TextAnchor.MiddleCenter);
-                Stretch(key.rectTransform);
-
-                TMP_Text action = NewText(helpCard, rows[i, 1], 27, WithAlpha(pink, 0.92f), FontStyle.Normal, TextAnchor.MiddleLeft);
+                RectTransform chip = MarsTrainer.UI.UiStyle.KeyCap(helpCard, rows[i, 0], 38f);
+                TopLeft(chip, new Vector2(64f, rowY), chip.sizeDelta);
+                TMP_Text action = NewText(helpCard, rows[i, 1], 23, WithAlpha(pink, 0.92f), FontStyle.Normal, TextAnchor.MiddleLeft);
                 TopLeft(action.rectTransform, new Vector2(262f, rowY), new Vector2(540f, 38f));
             }
-
+            help.group.gameObject.SetActive(false);
         }
 
         /// <summary>
@@ -613,9 +607,8 @@ namespace MarsSurvival.UI
         {
             Color pink = MarsTrainer.UI.UiTheme.Text;
             RectTransform rect = NewRect(label, parent);
-            Image background = rect.gameObject.AddComponent<Image>();
-            background.sprite = style == ButtonStyle.Secondary ? roundRing : roundFill;
-            background.type = Image.Type.Sliced;
+            var background = rect.gameObject.AddComponent<MarsTrainer.UI.FacetedImage>();
+            background.KeepAlpha = true;
 
             Button button = rect.gameObject.AddComponent<Button>();
             button.transition = Selectable.Transition.None;
@@ -623,11 +616,10 @@ namespace MarsSurvival.UI
             button.targetGraphic = background;
             button.onClick.AddListener(onClick);
 
-            TMP_Text text = NewText(rect, label, style == ButtonStyle.Ghost ? 22 : 24,
+            TMP_Text text = NewText(rect, label, style == ButtonStyle.Ghost ? 22 : 28,
                                 Color.white, FontStyle.Bold, TextAnchor.MiddleLeft);
             Stretch(text.rectTransform);
             text.margin = new Vector4(24f, 0f, 24f, 0f);
-            MarsTrainer.UI.UiStyle.Caps(text, 3f);
 
             MarsMenuButtonFx fx = rect.gameObject.AddComponent<MarsMenuButtonFx>();
             fx.background = background;
@@ -640,19 +632,18 @@ namespace MarsSurvival.UI
                     fx.labelNormal = fx.labelHover = MarsTrainer.UI.UiTheme.Ink;
                     break;
                 case ButtonStyle.Secondary:
-                    fx.backgroundNormal = MarsTrainer.UI.UiTheme.Edge;
-                    fx.backgroundHover = MarsTrainer.UI.UiTheme.Info;
-                    fx.labelNormal = WithAlpha(pink, 0.9f);
+                    // Words alone; pointing at one brings up its plate and an amber mark.
+                    fx.backgroundNormal = WithAlpha(MarsTrainer.UI.UiTheme.Hover, 0f);
+                    fx.backgroundHover = WithAlpha(MarsTrainer.UI.UiTheme.Hover, 0.75f);
+                    fx.labelNormal = WithAlpha(pink, 0.92f);
                     fx.labelHover = pink;
-                    Image fill = NewRect("Fill", rect).gameObject.AddComponent<Image>();
-                    fill.transform.SetAsFirstSibling();
-                    Stretch(fill.rectTransform);
-                    fill.sprite = roundFill;
-                    fill.type = Image.Type.Sliced;
+                    Image fill = NewRect("Mark", rect).gameObject.AddComponent<Image>();
+                    fill.rectTransform.anchorMin = Vector2.zero; fill.rectTransform.anchorMax = new Vector2(0f, 1f);
+                    fill.rectTransform.offsetMin = new Vector2(0f, 14f); fill.rectTransform.offsetMax = new Vector2(4f, -14f);
                     fill.raycastTarget = false;
                     fx.fill = fill;
-                    fx.fillNormal = WithAlpha(MarsTrainer.UI.UiTheme.Panel, 0.75f);
-                    fx.fillHover = WithAlpha(MarsTrainer.UI.UiTheme.Panel, 0.9f);
+                    fx.fillNormal = WithAlpha(MarsTrainer.UI.UiTheme.Accent, 0f);
+                    fx.fillHover = MarsTrainer.UI.UiTheme.Accent;
                     break;
                 default:
                     fx.backgroundNormal = fx.backgroundHover = WithAlpha(pink, 0f);
@@ -736,34 +727,14 @@ namespace MarsSurvival.UI
             return 1f - (1f - t) * (1f - t) * (1f - t); // ease-out cubic
         }
 
-        /// <summary>White rounded square (or ring) with soft edges, 9-sliced so it fits any size.</summary>
-        private static Sprite RoundedSprite(int size, float radius, float ring)
+        /// <summary>A strip that is dark at its left end and clear at its right, without a visible edge.</summary>
+        private static Texture2D SideShade()
         {
-            Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            texture.wrapMode = TextureWrapMode.Clamp;
-            texture.filterMode = FilterMode.Bilinear;
-            texture.hideFlags = HideFlags.DontSave;
-            float half = size * 0.5f;
-            Color32[] pixels = new Color32[size * size];
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float qx = Mathf.Abs(x + 0.5f - half) - (half - radius);
-                    float qy = Mathf.Abs(y + 0.5f - half) - (half - radius);
-                    float outside = new Vector2(Mathf.Max(qx, 0f), Mathf.Max(qy, 0f)).magnitude;
-                    float distance = outside + Mathf.Min(Mathf.Max(qx, qy), 0f) - radius;
-                    float alpha = Mathf.Clamp01(0.5f - distance);
-                    if (ring > 0f) alpha *= Mathf.Clamp01(distance + ring + 0.5f);
-                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
-                }
-            }
-            texture.SetPixels32(pixels);
-            texture.Apply(false, true);
-            float border = Mathf.Ceil(radius) + 1f;
-            return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f, 0,
-                                 SpriteMeshType.FullRect, new Vector4(border, border, border, border));
+            const int n = 256;
+            Texture2D t = new Texture2D(n, 1, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };
+            for (int x = 0; x < n; x++) t.SetPixel(x, 0, new Color(1f, 1f, 1f, 0.12f + 0.74f * Mathf.SmoothStep(1f, 0f, x / (n * 0.62f))));
+            t.Apply(false, true);
+            return t;
         }
-
     }
 }

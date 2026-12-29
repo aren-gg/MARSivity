@@ -76,7 +76,6 @@ namespace MarsSurvival.World
             public int vertexCount;
             public JobHandle handle;
             public Mesh.MeshDataArray meshData;
-            public NativeArray<int> bandTriangles;
             public NativeArray<float> yRange;
         }
 
@@ -110,7 +109,8 @@ namespace MarsSurvival.World
         private readonly List<Chunk> active = new List<Chunk>(256);
         private readonly Stack<Chunk> pool = new Stack<Chunk>();
         private readonly List<WorkItem> work = new List<WorkItem>(256);
-        private Material[] bandMaterials;
+        private Material groundMaterial;
+        private Color baseColor, steepColor, flatColor;
         private Material rockMaterial;
         private readonly List<Material> ownedMaterials = new List<Material>();
         private TerrainStats stats;
@@ -165,7 +165,7 @@ namespace MarsSurvival.World
 
             CentreOnLandingSite();
             // Before any chunk is built: chunks sink their mesh under the patch.
-            inset = MarsTerrainInset.TryCreate(transform, map, config, gameObject.layer);
+            inset = MarsTerrainInset.TryCreate(transform, map, config);
 
             chunkSizeX = chunkCells * map.CellX;
             chunkSizeZ = chunkCells * map.CellZ;
@@ -409,11 +409,10 @@ namespace MarsSurvival.World
             chunk.mesh.MarkDynamic();
             chunk.gameObject.AddComponent<MeshFilter>().sharedMesh = chunk.mesh;
             MeshRenderer renderer = chunk.gameObject.AddComponent<MeshRenderer>();
-            renderer.sharedMaterials = bandMaterials;
+            renderer.sharedMaterial = groundMaterial;
             renderer.lightProbeUsage = LightProbeUsage.Off;
             renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
 
-            chunk.bandTriangles = new NativeArray<int>(MarsChunkMeshJob.BandCount, Allocator.Persistent);
             chunk.yRange = new NativeArray<float>(2, Allocator.Persistent);
             return chunk;
         }
@@ -430,7 +429,6 @@ namespace MarsSurvival.World
                     chunk.pendingLod = -1;
                 }
             }
-            if (chunk.bandTriangles.IsCreated) chunk.bandTriangles.Dispose();
             if (chunk.yRange.IsCreated) chunk.yRange.Dispose();
             SafeDestroy(chunk.mesh);
             SafeDestroy(chunk.gameObject);
@@ -512,8 +510,6 @@ namespace MarsSurvival.World
             chunk.meshData = Mesh.AllocateWritableMeshData(1);
             MarsChunkMeshJob.ConfigureBuffers(chunk.meshData[0], cells);
 
-            float steepTan = Mathf.Tan(config.steepSlopeDegrees * Mathf.Deg2Rad);
-            float flatTan = Mathf.Tan(config.flatSlopeDegrees * Mathf.Deg2Rad);
             MarsChunkMeshJob job = new MarsChunkMeshJob
             {
                 heights = map.Samples,
@@ -529,9 +525,12 @@ namespace MarsSurvival.World
                 yPerMeter = map.YPerMeter,
                 metersPerSampleX = (float)map.Meta.metersPerSampleEastWest,
                 metersPerSampleZ = (float)map.Meta.metersPerSampleNorthSouth,
-                bandHalfWidth = config.bandSmoothingSamples,
-                steepTan2 = steepTan * steepTan,
-                flatTan2 = flatTan * flatTan,
+                slopeHalfWidth = config.bandSmoothingSamples,
+                steepTan = Mathf.Tan(config.steepSlopeDegrees * Mathf.Deg2Rad),
+                flatTan = Mathf.Tan(config.flatSlopeDegrees * Mathf.Deg2Rad),
+                baseColor = baseColor,
+                steepColor = steepColor,
+                flatColor = flatColor,
                 skirtDepth = config.skirtDepthMeters * map.YPerMeter,
                 sinkX0 = inset != null ? inset.GridX0 : 0,
                 sinkZ0 = inset != null ? inset.GridZ0 : 0,
@@ -543,7 +542,6 @@ namespace MarsSurvival.World
                             inset.GridX1 % stride == 0 && inset.GridZ1 % stride == 0
                     ? config.insetSinkMeters * map.YPerMeter : 0f,
                 mesh = chunk.meshData[0],
-                bandTriangles = chunk.bandTriangles,
                 yRange = chunk.yRange
             };
             chunk.handle = job.Schedule();
@@ -563,26 +561,17 @@ namespace MarsSurvival.World
 
             const MeshUpdateFlags flags = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices;
             Mesh.MeshData data = chunk.meshData[0];
-            data.subMeshCount = MarsChunkMeshJob.BandCount;
-            int start = 0;
-            for (int band = 0; band < MarsChunkMeshJob.BandCount; band++)
-            {
-                int count = chunk.bandTriangles[band] * 3;
-                SubMeshDescriptor descriptor = new SubMeshDescriptor(start, count, MeshTopology.Triangles);
-                // Indices are the identity, so the vertex range equals the index range.
-                descriptor.firstVertex = start;
-                descriptor.vertexCount = count;
-                descriptor.bounds = bounds;
-                data.SetSubMesh(band, descriptor, flags);
-                start += count;
-            }
+            int vertexCount = data.vertexCount;
+            // Indices are the identity, so the vertex range equals the index range.
+            data.subMeshCount = 1;
+            data.SetSubMesh(0, new SubMeshDescriptor(0, vertexCount) { vertexCount = vertexCount, bounds = bounds }, flags);
             Mesh.ApplyAndDisposeWritableMeshData(chunk.meshData, chunk.mesh, flags);
             chunk.mesh.bounds = bounds;
 
             if (chunk.lod >= 0) stats.chunksPerLod[chunk.lod]--;
-            CountMesh(start - chunk.vertexCount);
+            CountMesh(vertexCount - chunk.vertexCount);
             stats.chunkBuilds++;
-            chunk.vertexCount = start;
+            chunk.vertexCount = vertexCount;
             chunk.lod = chunk.pendingLod;
             chunk.pendingLod = -1;
             stats.chunksPerLod[chunk.lod]++;
@@ -836,13 +825,11 @@ namespace MarsSurvival.World
         private void ResolveMaterials()
         {
             // Palette from docs/game-design-references.md.
-            Material baseMaterial = config.baseMaterial != null ? config.baseMaterial : CreateSolidMaterial("Terrain Terracotta", MarsPalette.Terracotta);
-            Material steepMaterial = config.steepMaterial != null ? config.steepMaterial : CreateSolidMaterial("Terrain Mauve", MarsPalette.Mauve);
-            Material flatMaterial = config.flatMaterial != null ? config.flatMaterial : CreateSolidMaterial("Terrain Dusty Rose", MarsPalette.DustyRose);
-            bandMaterials = new Material[MarsChunkMeshJob.BandCount];
-            bandMaterials[MarsChunkMeshJob.BandBase] = baseMaterial;
-            bandMaterials[MarsChunkMeshJob.BandSteep] = steepMaterial;
-            bandMaterials[MarsChunkMeshJob.BandFlat] = flatMaterial;
+            baseColor = config.baseMaterial != null ? config.baseMaterial.color : MarsPalette.Terracotta;
+            steepColor = config.steepMaterial != null ? config.steepMaterial.color : MarsPalette.Mauve;
+            flatColor = config.flatMaterial != null ? config.flatMaterial.color : MarsPalette.DustyRose;
+            groundMaterial = new Material(Shader.Find("Mars/DistantGround")) { name = "Distant ground", hideFlags = HideFlags.DontSave };
+            ownedMaterials.Add(groundMaterial);
             rockMaterial = config.rockMaterial != null ? config.rockMaterial : CreateSolidMaterial("Rock Basalt", MarsPalette.RockBasalt);
         }
 

@@ -58,10 +58,10 @@ Made for the NASA Space Apps Challenge 2026.
   Used for: The astronaut's idle, walk, run, sprint and jump motion (subjects 16 and 82), worn through a suit filter, retargeted onto the suit in Blender.  
   Source: <http://mocap.cs.cmu.edu/>
 
-- **Jacaranda Tree**  
-  Rico Cilliers (with Rob Tuytel), Poly Haven. CC0 1.0.  
-  Used for: The oxygen spirit tree in the middle of the hub, cut down for the game in Blender (tools/blender/assets/jacaranda_lite.glb).  
-  Source: <https://polyhaven.com/a/jacaranda_tree>
+- **Globe of Mars in the hub**  
+  Drawn by tools/mars_globe.py from the published positions and sizes of the great landforms (IAU Gazetteer of Planetary Nomenclature; lowlands after Andrews-Hanna et al., Nature 453, 2008). Small craters are random: it is a likeness, not measured data. It uses the layout of the MOLA grid megt90n000cb.img, which can replace it.  
+  Used for: The hologram in the middle of the hub.  
+  Source: <https://planetarynames.wr.usgs.gov/>
 
 ## Software and fonts
 

@@ -59,6 +59,8 @@ namespace MarsSurvival.World
     /// </summary>
     public sealed class MarsTerrainInset : IDisposable
     {
+        /// <summary>The patch's own layer ("Ground"), so lights can leave it out.</summary>
+        public const int GroundLayer = 8;
         public const int Layers = 4;
         public const int LayerDust = 0, LayerSand = 1, LayerBedrock = 2, LayerGravel = 3;
 
@@ -78,12 +80,12 @@ namespace MarsSurvival.World
         private readonly TerrainLayer[] layers;
         private readonly Material material;
 
-        public static MarsTerrainInset TryCreate(Transform parent, MarsHeightmap map, MarsTerrainConfig config, int layer)
+        public static MarsTerrainInset TryCreate(Transform parent, MarsHeightmap map, MarsTerrainConfig config)
         {
             if (config.insetHeightData == null || config.insetMetadata == null || !config.insetEnabled) return null;
             try
             {
-                return new MarsTerrainInset(parent, map, config, layer);
+                return new MarsTerrainInset(parent, map, config);
             }
             catch (Exception e)
             {
@@ -92,7 +94,7 @@ namespace MarsSurvival.World
             }
         }
 
-        private MarsTerrainInset(Transform parent, MarsHeightmap map, MarsTerrainConfig config, int layer)
+        private MarsTerrainInset(Transform parent, MarsHeightmap map, MarsTerrainConfig config)
         {
             float start = Time.realtimeSinceStartup;
             string breakdown = "";
@@ -207,10 +209,11 @@ namespace MarsSurvival.World
             // Always a private copy, so the keywords below never touch the asset.
             material = config.insetMaterial != null
                 ? new Material(config.insetMaterial)
-                : new Material(Shader.Find("Universal Render Pipeline/Terrain/Lit"));
+                : new Material(Shader.Find("Mars/Ground"));
             material.name = "HiRISE patch";
             material.hideFlags = HideFlags.DontSave;
             material.SetFloat("_EnableHeightBlend", 1f);
+            material.SetFloat("_GroundMetres", SizeX);
             material.SetFloat("_HeightTransition", config.insetHeightTransition);
             material.EnableKeyword("_TERRAIN_BLEND_HEIGHT");
             material.EnableKeyword("_NORMALMAP");
@@ -220,7 +223,7 @@ namespace MarsSurvival.World
 
             GameObject go = new GameObject("HiRISE 1 m patch");
             go.hideFlags = HideFlags.DontSave;
-            go.layer = layer;
+            go.layer = GroundLayer;
             go.transform.SetParent(parent, false);
             go.transform.localPosition = new Vector3(X0, yMin, Z0);
             Terrain = go.AddComponent<Terrain>();

@@ -80,14 +80,8 @@ namespace MarsSurvival.Gameplay
             Check(startHour > 6.5 && startHour < 7.5, "Sol 1 starts at 07:00", startHour.ToString("0.00"));
             Vector3 spawnLocal = outpost.transform.InverseTransformPoint(player.transform.position);
             Check(Mathf.Abs(spawnLocal.x) < 0.3f && Mathf.Abs(spawnLocal.z - MarsWorldTasks.SpawnPoint.z) < 0.3f,
-                "The astronaut starts in front of the oxygen tree, not on it", spawnLocal.ToString("F2"));
-            GameObject spiritTree = GameObject.Find("Oxygen tree");
-            Check(spiritTree != null && spiritTree.GetComponentsInChildren<Renderer>().Length > 10, "The oxygen spirit tree stands in the middle of the hub");
-            Shot("hub_tree");
-            Transform orb = spiritTree == null ? null : System.Array.Find(spiritTree.GetComponentsInChildren<Transform>(), t => t.name == "Light mote");
-            Vector3 orbFrom = orb == null ? Vector3.zero : orb.position;
-            yield return new WaitForSecondsRealtime(1f);
-            Check(orb != null && Vector3.Distance(orb.position, orbFrom) > 0.05f, "The tree's light orbs float around the dome", orb == null ? "no orb" : Vector3.Distance(orb.position, orbFrom).ToString("F2"));
+                "The astronaut starts in front of the hologram, not in it", spawnLocal.ToString("F2"));
+            yield return Hologram();
             Place(Floor(0f, 4.6f), MarsWorldTasks.World(new Vector3(0f, 7.2f, -2f))); yield return Frames(3);
             Shot("dome_glass");
             // The clock runs about 98x real time (one sol in about 15 minutes).
@@ -98,6 +92,7 @@ namespace MarsSurvival.Gameplay
             mission.ClockScale = 1; // the rest of the run checks behaviour, not pacing
 
             yield return Doors();
+            yield return AirlockCycle();
             yield return GatingAndTools();
             yield return Garden();
             Vitals();
@@ -166,12 +161,39 @@ namespace MarsSurvival.Gameplay
 
         // ------------------------------------------------------------------ doors
 
+        /// <summary>The airlock holds the second door while the air is changed, then opens it.</summary>
+        private IEnumerator AirlockCycle()
+        {
+            MarsOutpostDoor inner = null, outer = null;
+            foreach (MarsOutpostDoor d in FindObjectsOfType<MarsOutpostDoor>())
+            {
+                if (d.partner == null) continue;
+                if (outpost.transform.InverseTransformPoint(d.transform.position).z < 15f) inner = d; else outer = d;
+            }
+            var lockSequence = FindObjectOfType<AirlockSequence>();
+            Check(inner != null && outer != null && lockSequence != null, "Airlock has two doors and a cycle", "");
+            if (inner == null || outer == null || lockSequence == null) yield break;
+            foreach (MarsOutpostDoor first in new[] { inner, outer })
+            {
+                float near = first == inner ? 13.9f : 16.1f, far = first == inner ? 16.1f : 13.9f;
+                Place(Floor(0, near), Floor(0, far));
+                yield return new WaitForSeconds(1.2f);
+                bool opened = first.Open01 > 0.95f && first.partner.Open01 < 0.01f;
+                Place(Floor(0, far), Floor(0, first == inner ? 18f : 10f));
+                yield return new WaitForSeconds(1.4f);
+                bool held = lockSequence.Cycling && first.Open01 < 0.01f && first.partner.Open01 < 0.01f;
+                yield return new WaitForSeconds(AirlockSequence.Seconds + 1f);
+                Check(opened && held && first.partner.Open01 > 0.95f && !lockSequence.Cycling, "Airlock " + (first == inner ? "out" : "in") + ": second door waits for the air, then opens",
+                    "first=" + opened + " held=" + held + " second=" + first.partner.Open01.ToString("F2"));
+            }
+        }
+
         private IEnumerator Doors()
         {
             MarsOutpostDoor[] doors = FindObjectsOfType<MarsOutpostDoor>();
             // 4 hub doorways, storage, utilities, greenhouse, and the airlock's inner and outer doors.
             Check(doors.Length == 9, "Sliding doors in every doorway", doors.Length + " doors");
-            Vector3 hub = Floor(0, 3.6f);   // in front of the oxygen tree
+            Vector3 hub = Floor(0, 3.6f);   // in front of the hologram
             for (int i = 0; i < doors.Length; i++)
             {
                 MarsOutpostDoor d = doors[i];
@@ -336,6 +358,33 @@ namespace MarsSurvival.Gameplay
             if (!usable) { Check(false, what + ": " + MarsBaseTool.NameOf(toolId) + " can be used", plan == null ? "no action" : plan.Label); return false; }
             if (plan.Complete != null) plan.Complete();
             return true;
+        }
+
+        /// <summary>The globe is whole when left alone, breaks where the astronaut runs through it, and mends itself.</summary>
+        private IEnumerator Hologram()
+        {
+            HubHologram globe = FindObjectOfType<HubHologram>();
+            Check(globe != null && globe.enabled && globe.Count > 20000, "The hologram of Mars turns in the middle of the hub", globe == null ? "missing" : globe.Count + " shards");
+            if (globe == null || !globe.enabled) yield break;
+            Check(globe.CountLoose() == 0, "The hologram is whole when nobody touches it", globe.CountLoose() + " loose");
+            Shot("hub_hologram");
+            Vector3 far = Floor(0f, -3.4f);
+            Place(Floor(0f, 3.4f), far); yield return Frames(3);
+            int most = 0; float until = Time.time + 6f;
+            MarsAstronautPlayer.SimulatedMove = new Vector2(0f, 1f);
+            while (Time.time < until && outpost.transform.InverseTransformPoint(player.transform.position).z > -2.4f)
+            {
+                yield return null;
+                int loose = globe.CountLoose();
+                if (loose > 1500 && most <= 1500) Shot("hub_hologram_broken");
+                most = Mathf.Max(most, loose);
+            }
+            MarsAstronautPlayer.SimulatedMove = null;
+            float z = outpost.transform.InverseTransformPoint(player.transform.position).z;
+            Check(z < -2f, "Nothing solid stops you in the hologram", "reached z " + z.ToString("F2"));
+            Check(most > 800 && most < globe.Count, "Walking through the hologram breaks it where you pass", most + " of " + globe.Count + " shards loose");
+            yield return new WaitForSeconds(9f);
+            Check(globe.CountLoose() == 0, "The hologram mends itself behind you", globe.CountLoose() + " loose");
         }
 
         private void HitboxChecks()
@@ -510,6 +559,20 @@ namespace MarsSurvival.Gameplay
             Check(tracks != null && tracks.Marks > onPad + 8, "Tyre marks are laid on the open terrain too", tracks == null ? "no tracks" : (tracks.Marks - onPad).ToString());
             Place(Ground(outpost.transform.TransformPoint(new Vector3(50f, 0f, 24f))), Ground(outpost.transform.TransformPoint(new Vector3(46f, 0f, 18f)))); yield return Frames(3);
             Shot("terrain_tracks");
+            // Boots mark open ground and raise dust, but not the base's floors.
+            var steps = player.GetComponent<MarsFootprints>();
+            Place(Ground(outpost.transform.TransformPoint(new Vector3(50f, 0f, 24f))), Ground(outpost.transform.TransformPoint(new Vector3(70f, 0f, 24f)))); yield return Frames(3);
+            int madeOutside = steps.Made;
+            MarsAstronautPlayer.SimulatedMove = new Vector2(0f, 1f);
+            yield return new WaitForSeconds(3f);
+            Check(steps.Made - madeOutside >= 3 && MarsSurvival.World.MarsGroundDust.Alive > 0, "Walking outside leaves boot prints and raises dust", (steps.Made - madeOutside) + " prints");
+            MarsAstronautPlayer.SimulatedMove = null;
+            Place(Floor(0f, 4.6f), Floor(3f, 4.6f)); yield return Frames(3);
+            int madeInside = steps.Made;
+            MarsAstronautPlayer.SimulatedMove = new Vector2(0f, 1f);
+            yield return new WaitForSeconds(1.2f);
+            MarsAstronautPlayer.SimulatedMove = null;
+            Check(steps.Made == madeInside, "Floors take no boot prints", (steps.Made - madeInside) + " prints");
             Place(Ground(outpost.transform.TransformPoint(new Vector3(33f, 0f, 6f))), MarsWorldTasks.World(MarsWorldTasks.GarageDoorPoint + Vector3.up * 1.5f)); yield return Frames(3);
             Shot("hangar_tracks");
             MarsWorldTasks.Instance.ToggleGarage();

@@ -4,7 +4,8 @@ namespace MarsTrainer.UI
 {
     /// <summary>
     /// The game's one UI look, shared by every screen and taken from the base's own signage: dark
-    /// gunmetal plates with both top corners cut (like the door portals) and a hairline edge; cyan
+    /// glass plates with two opposite corners cut and a hairline edge, and no plate at all where text can stand on
+    /// a soft shade; cyan
     /// for information and IDs (a cyan label with a cyan underline, as on the signs over the doors);
     /// amber for guidance, keys and actions; red only for danger. Type rules live in
     /// <see cref="UiStyle"/>: Chakra Petch throughout, tracked capitals for labels.
@@ -16,8 +17,6 @@ namespace MarsTrainer.UI
         public static readonly Color Raised = Hex(0x2A2D34);   // buttons and slots
         public static readonly Color Hover = Hex(0x3A3D44);
         public static readonly Color SteelLight = Hex(0xA9B0B7);  // frame bevel, lit edge
-        public static readonly Color SteelMid = Hex(0x6B7179);
-        public static readonly Color SteelDark = Hex(0x33383E);   // frame bevel, shadow edge
         public static readonly Color Line = new Color(0.66f, 0.69f, 0.72f, 0.35f);  // dividers
         public static readonly Color Edge = Hex(0x3A3D44);     // plate hairline, the gunmetal of the signs
         public static readonly Color Text = Hex(0xE9ECEF);
@@ -31,13 +30,8 @@ namespace MarsTrainer.UI
 
         /// <summary>Plates are semi-transparent smoky glass.</summary>
         public const float PanelAlpha = 0.84f;
-        /// <summary>Full-screen menus a little denser, so long text stays easy to read.</summary>
-        public const float ScreenAlpha = 0.9f;
         /// <summary>Corner cut of panels and slots, in reference pixels.</summary>
         public const float Cut = 10f;
-        /// <summary>Steel frame width on large panels (small ones get two thirds).</summary>
-        public const float Frame = 4f;
-        public const float Hairline = 1.5f;
 
         public static Color Hex(uint rgb)
         {
