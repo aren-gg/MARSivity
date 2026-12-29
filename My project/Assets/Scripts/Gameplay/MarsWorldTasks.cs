@@ -90,7 +90,7 @@ namespace MarsSurvival.Gameplay
         }
 
         private void Awake() { Instance = this; }
-        private void OnDestroy() { if (Instance == this) Instance = null; foreach (Material m in materials.Values) Destroy(m); }
+        private void OnDestroy() { if (Instance == this) Instance = null; foreach (Material m in materials.Values) Destroy(m); if (labelEdge != null) Destroy(labelEdge); }
 
         /// <summary>World position of an outpost-local point (for waypoints).</summary>
         public static Vector3 World(Vector3 local)
@@ -235,12 +235,33 @@ namespace MarsSurvival.Gameplay
             label.transform.SetParent(spot.transform, false);
             view.timer = label.AddComponent<TextMeshPro>();
             view.timer.font = MarsTrainer.UI.UiTypeface.Font;
+            view.timer.fontSharedMaterial = LabelEdge(view.timer);
             view.timer.fontSize = 2.4f;
             view.timer.alpha = 0f;
             view.timer.alignment = TextAlignmentOptions.Center;
             view.timer.enableWordWrapping = false;
             view.timer.rectTransform.sizeDelta = new Vector2(1.2f, 0.3f);
             return view;
+        }
+
+        private Material labelEdge;
+
+        /// <summary>
+        /// The HUD's outlined text with a wider soft dark edge: the greenhouse walls are as pale as the words.
+        /// One material for all the plant labels, drawn after the grow lights' haze so that doesn't wash them out.
+        /// </summary>
+        private Material LabelEdge(TMP_Text text)
+        {
+            if (labelEdge != null) return labelEdge;
+            MarsTrainer.UI.UiStyle.Readable(text);
+            labelEdge = new Material(text.fontSharedMaterial) { name = "Plant label", renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + 100 };
+            labelEdge.EnableKeyword(ShaderUtilities.Keyword_Underlay);
+            labelEdge.SetColor(ShaderUtilities.ID_UnderlayColor, new Color(0.04f, 0.047f, 0.055f, 0.9f));
+            labelEdge.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, 0f);
+            labelEdge.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, 0f);
+            labelEdge.SetFloat(ShaderUtilities.ID_UnderlayDilate, 0.7f);
+            labelEdge.SetFloat(ShaderUtilities.ID_UnderlaySoftness, 0.35f);
+            return labelEdge;
         }
 
         /// <summary>
@@ -457,9 +478,12 @@ namespace MarsSurvival.Gameplay
                     // Only the plant you look at shows its label, so labels never lie over each other;
                     // none half under the goal card or cut off by the top of the screen.
                     Vector3 start = view.timer.transform.position - view.timer.transform.right * (view.timer.preferredWidth * 0.5f), rise = view.timer.transform.up * 0.1f;
-                    bool whole = cam.WorldToViewportPoint(view.timer.transform.position + view.timer.transform.up * 0.12f).y < 1f;
+                    // Once up it stays a little past the limits that would keep it from coming up, so it never flickers at them.
+                    bool up = seen > 0f;
+                    float margin = up ? 0.013f : 0.022f;
+                    bool whole = cam.WorldToViewportPoint(view.timer.transform.position + view.timer.transform.up * 0.12f).y < (up ? 1f : 0.985f);
                     bool shown = view.index == looked && (labelled < 0 || labelled == looked) && whole && 
-                        !MarsSurvival.UI.GoalCard.Covers(cam.WorldToScreenPoint(start + rise)) && !MarsSurvival.UI.GoalCard.Covers(cam.WorldToScreenPoint(start - rise));
+                        !MarsSurvival.UI.GoalCard.Covers(cam.WorldToScreenPoint(start + rise), margin) && !MarsSurvival.UI.GoalCard.Covers(cam.WorldToScreenPoint(start - rise), margin);
                     view.timer.alpha = Mathf.MoveTowards(seen, shown ? 1f : 0f, Time.deltaTime * 6f);
                     if (shown) labelled = view.index;
                     else if (labelled == view.index && view.timer.alpha <= 0f) labelled = -1;   // gone: the next may come up

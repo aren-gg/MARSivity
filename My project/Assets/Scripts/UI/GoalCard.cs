@@ -52,12 +52,14 @@ namespace MarsSurvival.UI
         private void OnEnable() { shown = this; }
         private void OnDisable() { if (shown == this) shown = null; }
 
-        /// <summary>True when the card lies over this point of the screen (pixels), or right beside it.</summary>
-        public static bool Covers(Vector2 screen)
+        /// <summary>True when the card, at its resting size, lies over this point of the screen (pixels) or closer to it than the margin (a share of the screen's height).</summary>
+        public static bool Covers(Vector2 screen, float margin)
         {
             if (shown == null || shown.card == null) return false;
             if (shown.canvas == null) shown.canvas = shown.GetComponentInParent<Canvas>().rootCanvas;
-            return RectTransformUtility.RectangleContainsScreenPoint(shown.card, screen - new Vector2(Screen.height * 0.011f, 0f), shown.canvas.worldCamera);
+            Vector2 at;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(shown.card, screen - new Vector2(Screen.height * margin, 0f), shown.canvas.worldCamera, out at)) return false;
+            return shown.card.rect.Contains(at * shown.card.localScale.x);   // as if it never swelled, so a label at its edge doesn't blink
         }
 
         private void Resize()
