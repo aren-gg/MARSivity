@@ -125,7 +125,7 @@ namespace MarsSurvival.Interaction
                 offset = true;
             }
 
-            bool helmet = on && !player.IsThirdPerson && !player.IsDriving && player.IsReady;
+            bool helmet = on && !player.IsDriving && player.IsReady;
             visor.enabled = helmet;
             if (!helmet) return;
             visor.transform.position = view.position + view.forward;

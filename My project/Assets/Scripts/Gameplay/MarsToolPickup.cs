@@ -121,7 +121,7 @@ namespace MarsSurvival.Gameplay
             UseLabel = AimedUse == null ? null : label;
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (Input.GetKeyDown(KeyCode.E) && Aimed != null) mission.Notice = TryPickUp(Aimed);
-            else if (Input.GetKeyDown(KeyCode.E) && AimedUse != null) Use(AimedUse, mission);
+            else if (Input.GetKeyDown(KeyCode.E) && AimedUse != null) { ReachFor(AimedUse); Use(AimedUse, mission); }
             bool inside = mission.Context.zone != PlayerZone.Outdoors;
             if (Input.GetKeyDown(KeyCode.Q) && state.carriedTools.Count > 0)
                 mission.Notice = inside ? PutBackSelected() : "Put tools back inside the base.";
@@ -172,6 +172,19 @@ namespace MarsSurvival.Gameplay
             }
         }
 
+        /// <summary>The hand goes out to what E uses: closing on food and plants, a flat palm on controls.</summary>
+        public void ReachFor(MarsTaskTarget t)
+        {
+            if (player == null) player = FindObjectOfType<MarsAstronautPlayer>();
+            if (player == null || player.Arms == null || t.kind == MarsTaskTarget.Kind.Seat || t.kind == MarsTaskTarget.Kind.Bunk) return;
+            Collider c = t.GetComponent<Collider>();
+            Transform eye = player.EyeTransform;
+            float far;
+            Vector3 at = c == null ? t.transform.position : c.bounds.IntersectRay(new Ray(eye.position, eye.forward), out far) ? eye.position + eye.forward * far : c.bounds.ClosestPoint(eye.position);
+            bool grab = t.kind == MarsTaskTarget.Kind.Plant || t.kind == MarsTaskTarget.Kind.Food || t.kind == MarsTaskTarget.Kind.Shed;
+            player.Arms.Reach(at, grab ? FirstPersonArms.Touch.Grab : FirstPersonArms.Touch.Press);
+        }
+
         private static void Use(MarsTaskTarget t, MarsMissionController mission)
         {
             switch (t.kind)
@@ -220,9 +233,11 @@ namespace MarsSurvival.Gameplay
             MissionState state = State;
             if (state == null || tool == null || tool.Carried || !IsHandTool(tool.toolId)) return "";
             if (Has(tool.toolId)) { Hold(tool.toolId); return "The " + tool.DisplayName + " is already in hotbar slot " + MarsTool.KeyOf(tool.toolId) + "."; }
+            Vector3 from = tool.Centre;
             tool.SetCarried(true);
             state.carriedTools.Add(tool.key);
             Hold(tool.toolId);
+            if (MarsExpedition.Instance != null && MarsExpedition.Instance.Belt != null) MarsExpedition.Instance.Belt.TakenFrom(from);
             MarsSfx.Play(MarsSfx.Sound.Select);
             return "Picked up the " + tool.DisplayName + " (slot " + MarsTool.KeyOf(tool.toolId) + "). " + UseOf(tool.toolId);
         }

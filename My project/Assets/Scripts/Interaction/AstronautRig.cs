@@ -254,7 +254,7 @@ namespace MarsSurvival.Interaction
                     if (slots[i] == null) continue;
                     string key = Strip(slots[i].name);
                     Material m;
-                    if (!bySlot.TryGetValue(key, out m)) { m = Suit(key); bySlot[key] = m; owned.Add(m); }
+                    if (!bySlot.TryGetValue(key, out m)) { m = Suit(key, look); bySlot[key] = m; owned.Add(m); }
                     slots[i] = m;
                 }
                 r.sharedMaterials = slots;
@@ -263,7 +263,7 @@ namespace MarsSurvival.Interaction
             }
         }
 
-        private static string Strip(string name)
+        internal static string Strip(string name)
         {
             name = name.Replace(" (Instance)", "");
             int dot = name.LastIndexOf('.');
@@ -271,7 +271,7 @@ namespace MarsSurvival.Interaction
         }
 
         /// <summary>The suit's materials: woven cloth tinted by the wardrobe, lacquered and painted hard parts, rubber, and the mirror visor.</summary>
-        private Material Suit(string slot)
+        internal static Material Suit(string slot, AstronautLook look)
         {
             Color suit = Color.Lerp(new Color32(0xE6, 0xE3, 0xDB, 255), look.Suit, 0.35f);
             switch (slot)

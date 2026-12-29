@@ -6,7 +6,9 @@ The motion capture (CMU, see astronaut_mocap.py; its output is kept in source/As
 is re-baked here: each planted foot is pinned to a footprint that slides back at one constant speed,
 heel first, then flat, then off the toe. The game reads that speed (stride.txt) to match the ground.
 
-    blender -b --factory-startup -P astronaut_suit.py [-- preview_dir]
+    blender -b --factory-startup -P astronaut_suit.py [-- preview_dir]      everything
+    blender -b --factory-startup -P astronaut_suit.py -- --clips            the motion only
+    blender -b --factory-startup -P astronaut_suit.py -- --arms             the first-person arms only
 """
 import bpy, bmesh, math, os, sys
 from mathutils import Vector, Matrix, Quaternion
@@ -239,6 +241,39 @@ def use(o, a):
 
 def rx(a): return Matrix.Rotation(a, 3, "X")
 
+# How the body is carried over the footfalls. The saved capture had its arms and back all but frozen, so the upper body
+# is performed here, in degrees either side of the middle, timed from the left boot landing at 0.
+#   arm: shoulder swing, its middle (+ forward), elbow bend, extra bend as the arm comes forward, out from the body
+#   hips / chest: twist against each other; lean: forward (the upright skeleton reads as about 4 back); list: hip dropping on the swinging side
+#   nod: the trunk giving after each landing; step: each foot's distance from the midline, m; sway: hips moving over the standing foot, m; bob: share of the hips' rise kept
+CARRY = {
+    "Walk":   dict(arm=(26, 0, 27, 14, 20), hips=8, chest=12, lean=8, list=4.0, nod=1.6, step=0.105, sway=0.028, bob=0.8),
+    "Run":    dict(arm=(38, -8, 78, 21, 22), hips=9, chest=18, lean=16, list=4.5, nod=2.4, step=0.085, sway=0.016, bob=0.9),
+    "Sprint": dict(arm=(45, -8, 86, 23, 22), hips=9, chest=19, lean=24, list=4.5, nod=2.4, step=0.075, sway=0.010, bob=0.8),
+}
+TOE_OUT, KNEE_OUT = math.radians(10), math.radians(8)     # feet and knees turn a little outward, never in
+
+def carry(clip, u, d, h):
+    """One frame of the capture with the pelvis, back, head and arms performed over the stride (u 0..1)."""
+    c = CARRY[clip]; d = dict(d); w = 2 * math.pi; r = math.radians
+    rz, ry = lambda a: Matrix.Rotation(r(a), 3, "Z"), lambda a: Matrix.Rotation(r(a), 3, "Y")
+    nod = c["nod"] * math.cos(2 * w * (u - 0.09))
+    hips, chest = -c["hips"] * math.cos(w * u), c["chest"] * math.cos(w * (u - 0.03))      # the chest follows late
+    roll = -c["list"] * math.sin(w * u)
+    for b, k in (("pelvis", 0.0), ("spine_01", 0.35), ("spine_02", 0.7), ("spine_03", 1.0)):
+        d[b] = rz(lerp(hips, chest, k)) @ rx(r(c["lean"] * lerp(0.6, 1.1, k) + nod * k)) @ ry(roll * lerp(1, -0.35, k))
+    d["neck_01"] = rz(chest * 0.4) @ rx(r(c["lean"] * 0.55)); d["Head"] = rz(chest * 0.1) @ rx(r(c["lean"] * 0.2))
+    amp, mid, elbow, more, out = c["arm"]
+    for s, L in ((1, "_l"), (-1, "_r")):
+        at = lambda late: -s * math.cos(w * (u - late))      # +1 with the arm furthest forward, opposite its own leg
+        th = mid + amp * at(0.02); bend = elbow + more * at(0.07)        # the forearm trails the shoulder
+        hang = rz(chest) @ rx(-r(th)) @ ry(-s * out) @ rz(-s * 16)
+        d["clavicle" + L] = d["spine_03"] @ rz(-s * at(0.0) * 7)
+        d["upperarm" + L] = hang @ ry(s * 90)
+        d["lowerarm" + L] = hang @ rx(-r(bend)) @ ry(s * 90)
+        d["hand" + L] = hang @ rx(-r(bend + 5 * at(0.12))) @ ry(s * 90)
+    return d, V((c["sway"] * math.sin(w * u), h.y, h.z))
+
 def rebake(arm):
     """Reads the first bake of the capture and writes clips for this skeleton with exact footfalls."""
     before = set(bpy.data.objects); bpy.ops.import_scene.fbx(filepath=os.path.join(HERE, "source/Astronaut_Mocap_v1.fbx"))
@@ -308,7 +343,7 @@ def rebake(arm):
                 for d, h in fr:
                     y = d["foot" + L].col[1]; pit.append(math.atan2(-(d["foot" + L] @ V((0, -1, 0))).z, 1) * -1 if False else math.asin(max(-1, min(1, (d["foot" + L] @ V((0, -1, 0))).z)))); pos.append(ankle(d, h, L))
                 ph = lambda i: (i / M - 0.5 * k) % 1.0
-                side = ANK[L].x * (0.92 if clip == "Walk" else 0.72)
+                side = math.copysign(CARRY[clip]["step"], ANK[L].x)
                 mid = {"Walk": 0.02, "Run": -0.05, "Sprint": -0.08}[clip]       # the footprint's middle, forward of the hips
                 strike, off = {"Walk": (18, -34), "Run": (4, -40), "Sprint": (-4, -42)}[clip]
                 tgt = []
@@ -319,7 +354,7 @@ def rebake(arm):
                     ang = math.radians(strike * (1 - smooth(0, 0.18, u)) + off * smooth(0.48 if clip == "Walk" else 0.4, 1.0, u) ** 1.25)
                     org = V((side, CY - (mid + S_ * duty / 2) + S_ * duty * u, 0))
                     piv = V((0, 0.080, 0)) if ang > 0 else V((0, -0.156, 0.012))
-                    tgt.append((org + piv + rx(-ang) @ (V((0, 0.006, ANK[L].z)) - piv), ang))
+                    tgt.append((org + Matrix.Rotation(math.copysign(TOE_OUT, side), 3, "Z") @ (piv + rx(-ang) @ (V((0, 0.006, ANK[L].z)) - piv)), ang))
                 last = max(i for i in range(M) if ph(i) / duty <= 1.0 and ph((i + 1) % M) / duty > 1.0 or False) if any(ph(i) / duty <= 1.0 and ph((i + 1) % M) / duty > 1.0 for i in range(M)) else 0
                 first = next(i for i in range(M) if tgt[i] is not None and tgt[i - 1] is None)
                 ce, cs = tgt[last][0] - pos[last], tgt[first][0] - pos[first]; ae, as_ = tgt[last][1] - pit[last], tgt[first][1] - pit[first]
@@ -327,7 +362,7 @@ def rebake(arm):
                 for i in range(M):
                     if tgt[i] is not None: res.append(tgt[i]); continue
                     u = ((i - last) % M) / span; e = smooth(0, 1, u)
-                    p = pos[i] + ce.lerp(cs, e); an_ = pit[i] + lerp(ae, as_, e)
+                    p = pos[i] + ce.lerp(cs, e); p.x = side * (1 + 0.45 * math.sin(math.pi * u)); an_ = pit[i] + lerp(ae, as_, e)
                     # the swinging boot clears the ground: neither heel nor toe below it
                     low = min((p + rx(-an_) @ (V((0, 0.080, -ANK[L].z)))).z, (p + rx(-an_) @ (V((0, -0.24, -ANK[L].z + 0.01)))).z)
                     p.z += max(0, 0.03 * math.sin(math.pi * u) - low)
@@ -341,6 +376,7 @@ def rebake(arm):
                     res = r2
                 goal[L] = res
             info[clip] = (S_, duty)
+            fr = [carry(clip, i / M, d, h) for i, (d, h) in enumerate(fr)]
         else:
             for L in ("_l", "_r"):
                 if clip == "Idle":          # planted, square and a little apart
@@ -358,6 +394,7 @@ def rebake(arm):
                 if stand and flat < full: z = min(z, T_.z + math.sqrt(full * full - flat * flat) - q.z)
             zs.append(z)
         if goal and gait:
+            low = min(zs); zs = [low + (z - low) * CARRY[clip]["bob"] for z in zs]
             for _ in range(3): zs = [min(zs[i], (zs[i - 1] + 2 * zs[i] + zs[(i + 1) % M]) / 4) for i in range(M)]
         frames = []
         for i, (d, h) in enumerate(fr):
@@ -379,19 +416,20 @@ def rebake(arm):
                 L = b[-2:]
                 if goal and b[:-2] in ("thigh", "calf", "foot"):
                     T_, ang = goal[L][i]
-                    if b.startswith("foot"): rot = rx(-ang) @ rest[b].to_3x3()
+                    out = 1 if L == "_l" else -1
+                    if b.startswith("foot"): rot = Matrix.Rotation(out * TOE_OUT, 3, "Z") @ rx(-ang) @ rest[b].to_3x3()
                     else:
                         l1, l2 = reach[L]
                         if b.startswith("thigh"):
                             hp = pos; to = T_ - hp; dist = min(to.length, (l1 + l2) * 0.9985); dr = to.normalized()
-                            fwd = V((0.10 if L == "_l" else -0.10, -1, 0)); bend = (fwd - dr * fwd.dot(dr)).normalized()
+                            fwd = V((out * math.tan(KNEE_OUT), -1, 0)); bend = (fwd - dr * fwd.dot(dr)).normalized()
                             al = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist); knee = hp + dr * al + bend * math.sqrt(max(0, l1 * l1 - al * al)); goal.setdefault("k" + L, {})[i] = (knee, hp + dr * dist)
                             aim, src = knee - hp, rest["calf" + L].translation - rest["thigh" + L].translation
                         else:
                             kn, an_ = goal["k" + L][i]; aim, src = an_ - kn, rest["foot" + L].translation - rest["calf" + L].translation
                         # keep the knee pointing ahead: build the frame from the bone and the forward axis
-                        def fr3(x): y = x.normalized(); f = V((0, -1, 0)); f = (f - y * f.dot(y)).normalized(); return Matrix((y.cross(f), y, f)).transposed()
-                        rot = fr3(aim) @ fr3(src).inverted() @ rest[b].to_3x3()
+                        def fr3(x, o=0.0): y = x.normalized(); f = V((o, -1, 0)); f = (f - y * f.dot(y)).normalized(); return Matrix((y.cross(f), y, f)).transposed()
+                        rot = fr3(aim, out * math.tan(KNEE_OUT)) @ fr3(src).inverted() @ rest[b].to_3x3()
                 m4 = Matrix.Translation(pos) @ rot.to_4x4(); P[b] = m4
                 B = rest[b].inverted() @ m4 if par[b] is None else (rest[par[b]].inverted() @ rest[b]).inverted() @ P[par[b]].inverted() @ m4
                 basis[b] = (B.translation.copy(), B.to_quaternion())
@@ -416,7 +454,7 @@ def rebake(arm):
 def clear_pose(arm):
     for pb in arm.pose.bones: pb.location = (0, 0, 0); pb.rotation_mode = "QUATERNION"; pb.rotation_quaternion = (1, 0, 0, 0)
 
-def export(arm, info):
+def export(arm, info, body=True):
     use(arm, None); clear_pose(arm); bpy.context.scene.frame_set(0)
     kw = dict(use_selection=True, apply_scale_options="FBX_SCALE_UNITS", axis_forward="-Z", axis_up="Y", add_leaf_bones=False, primary_bone_axis="Y", secondary_bone_axis="X")
     bpy.ops.object.select_all(action="DESELECT"); arm.select_set(True); bpy.context.view_layer.objects.active = arm
@@ -424,8 +462,34 @@ def export(arm, info):
                              bake_anim_use_nla_strips=False, bake_anim_force_startend_keying=True, bake_anim_simplify_factor=0.0, **kw)
     use(arm, None); clear_pose(arm)
     for o in arm.children: o.select_set(True)
-    bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, "Astronaut.fbx"), object_types={"ARMATURE", "MESH"}, use_mesh_modifiers=True, mesh_smooth_type="FACE", bake_anim=False, **kw)
+    if body: bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, "Astronaut.fbx"), object_types={"ARMATURE", "MESH"}, use_mesh_modifiers=True, mesh_smooth_type="FACE", bake_anim=False, **kw)
     open(os.path.join(OUT, "stride.txt"), "w").write("".join("%s %.3f %.4f\n" % (c, s, d) for c, (s, d) in info.items()))
+
+
+def export_arms(arm, suit):
+    """The first-person arms: the suit from the upper arm out, on the same skeleton. Turns the suit into them."""
+    keep = {g.index for g in suit.vertex_groups if g.name.split("_")[0] in ("upperarm", "lowerarm", "hand", "digit")}
+    mine = [abs(v.co.x) > 0.33 and sum(g.weight for g in v.groups if g.group in keep) > 0.5 for v in suit.data.vertices]
+    bm = bmesh.new(); bm.from_mesh(suit.data); bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not mine[v.index]], context="VERTS")
+    # The sleeve runs on up past the shoulder, so its open end stays behind the eyes when the arm is stretched out.
+    ends = [e for e in bm.edges if e.is_boundary and all(abs(v.co.x) < 0.42 for v in e.verts)]
+    uv = bm.loops.layers.uv.active; along = {}          # how the cloth's picture runs along each material's sleeve
+    for f in {f for e in ends for f in e.link_faces}:
+        a, b = max(((p, q) for p in f.loops for q in f.loops), key=lambda t: abs(t[0].vert.co.x) - abs(t[1].vert.co.x))
+        along.setdefault(f.material_index, []).append((a[uv].uv - b[uv].uv) / max(1e-4, abs(a.vert.co.x) - abs(b.vert.co.x)))
+    new = {g for g in bmesh.ops.extrude_edge_only(bm, edges=ends)["geom"] if isinstance(g, bmesh.types.BMVert)}
+    for v in new:
+        v.co.x -= math.copysign(0.40, v.co.x)
+        for l in v.link_loops:
+            d = sorted(along.get(l.face.material_index) or [V((0, 0)).to_2d()], key=lambda k: k.length); l[uv].uv -= d[len(d) // 2] * 0.40
+    bm.to_mesh(suit.data); bm.free()
+    use(arm, None); clear_pose(arm)
+    bpy.ops.object.select_all(action="DESELECT"); suit.select_set(True); bpy.context.view_layer.objects.active = suit
+    bpy.ops.object.material_slot_remove_unused(); arm.select_set(True)
+    bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, "Astronaut_Arms.fbx"), object_types={"ARMATURE", "MESH"}, use_mesh_modifiers=True, mesh_smooth_type="FACE", bake_anim=False,
+                             use_selection=True, apply_scale_options="FBX_SCALE_UNITS", axis_forward="-Z", axis_up="Y", add_leaf_bones=False, primary_bone_axis="Y", secondary_bone_axis="X")
+    print("arms", sum(len(p.vertices) - 2 for p in suit.data.polygons), "tris", [m.name for m in suit.data.materials])
 
 
 def preview(arm, folder):
@@ -444,7 +508,12 @@ def preview(arm, folder):
 
 if __name__ == "__main__":
     N["wipe"]()
-    arm, J = armature(); suit = model(arm, J)
+    arm, J = armature()
+    if "--clips" in sys.argv:       # the motion only; the body file is left alone
+        export(arm, rebake(arm), body=False); sys.exit()
+    suit = model(arm, J)
+    if "--arms" in sys.argv: export_arms(arm, suit); sys.exit()       # only the first-person arms
     print("suit", len(suit.data.vertices), "verts", sum(len(p.vertices) - 2 for p in suit.data.polygons), "tris", [m.name for m in suit.data.materials])
     info = rebake(arm); print(info); export(arm, info)
     if "--" in sys.argv: preview(arm, sys.argv[sys.argv.index("--") + 1])
+    export_arms(arm, suit)

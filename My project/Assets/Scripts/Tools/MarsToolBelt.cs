@@ -13,7 +13,7 @@ namespace MarsSurvival.Tools
     /// what the crosshair is aimed at, and runs the tool's action.
     ///
     /// Controls (while walking with the mouse captured): number keys pick a tool (the
-    /// wheel zooms the camera instead), left click uses it, R is the tool's second action.
+    /// wheel steps through them), left click uses it, R is the tool's second action.
     /// One click starts an action; it carries on by itself while you keep aiming at the
     /// same thing (short glances away are forgiven), so nothing needs to be held down.
     /// A slot holds its tool once the astronaut has picked it up from its outpost rack
@@ -117,14 +117,12 @@ namespace MarsSurvival.Tools
         private float workTime;
         private float kick;
         private float baseFov = -1f;
-        private Quaternion lastCameraRotation;
-        private Vector2 sway;
-        private float walkPhase;
+        private Bounds[] sizes;             // each model as it is held, in its pivot's space (metres)
+        private Vector3 takenFrom;          // where the item just picked up was (world)
+        private float takenAt = -10f;
         private float moveBlend, sprintBlend, airBlend, landDip;
         private bool wasGrounded = true;
         private Vector3 basePosition, baseAngles;
-        private Vector3 lag;
-        private Vector3 lastPlayerPosition;
         private int lastStroke;
 
         private static readonly KeyCode[] NumberKeys =
@@ -170,6 +168,9 @@ namespace MarsSurvival.Tools
             ShowView();
             MarsSfx.Play(MarsSfx.Sound.Select);
         }
+
+        /// <summary>The item now in hand was just taken from this place in the world: bring it in from there.</summary>
+        public void TakenFrom(Vector3 place) { takenFrom = place; takenAt = Time.unscaledTime; }
 
         public void Flash()
         {
@@ -239,17 +240,13 @@ namespace MarsSurvival.Tools
             if (viewRoot != null) viewRoot.gameObject.SetActive(active);
             if (lamp != null) lamp.enabled = lampOn && active;
             if (!active) RestoreFov();
-            if (cam != null) lastCameraRotation = MountFor(cam).rotation;
         }
 
         // ------------------------------------------------------------------ input and work
 
         private bool MouseCaptured { get { return Cursor.lockState == CursorLockMode.Locked; } }
 
-        /// <summary>
-        /// The astronaut's eyes: aiming, reach and the held tool hang off these rather than the
-        /// camera, so they stay with the astronaut when the camera pulls back into third person.
-        /// </summary>
+        /// <summary>The astronaut's eyes: aiming, reach and the held tool hang off these.</summary>
         private Transform MountFor(Camera cam)
         {
             Transform eyes = player != null ? player.EyeTransform : null;
@@ -257,9 +254,6 @@ namespace MarsSurvival.Tools
         }
 
         private Transform Aim { get { return MountFor(ViewCamera); } }
-
-        /// <summary>True while the mouse pointer, not the screen centre, aims (shift lock off).</summary>
-        public bool PointerAims { get { return player != null && player.PointerAims; } }
 
         private void HandleInput()
         {
@@ -269,7 +263,13 @@ namespace MarsSurvival.Tools
                 if (Input.GetKeyDown(NumberKeys[k]) || Input.GetKeyDown(PadKeys[k])) Select(Hotbar[k]);
             }
             if (!MouseCaptured) return;
-            // The scroll wheel zooms the camera (see MarsAstronautPlayer), so tools use the number keys.
+            float wheel = Input.mouseScrollDelta.y;
+            if (Mathf.Abs(wheel) > 0.01f && Hotbar.Count > 0 && Time.unscaledTime - SwitchedAt > 0.12f)
+            {
+                int place = Equipped ? Hotbar.IndexOf(Selected) : -1, count = Hotbar.Count;
+                int next = place < 0 ? (wheel < 0f ? 0 : count - 1) : (place + (wheel < 0f ? 1 : count - 1)) % count;
+                if (next != place) Select(Hotbar[next]);
+            }
 
             if (Input.GetKeyDown(KeyCode.R) && SecondaryLabel != null)
             {
@@ -283,9 +283,7 @@ namespace MarsSurvival.Tools
         {
             bool click = false;
 #if ENABLE_LEGACY_INPUT_MANAGER
-            bool pointer = player != null && player.PointerAims;
-            click = (MouseCaptured || pointer) && Input.GetMouseButtonDown(0) &&
-                    !(pointer && UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject());
+            click = MouseCaptured && Input.GetMouseButtonDown(0);
 #endif
             bool usable = Plan != null && !Plan.Blocked;
 
@@ -337,8 +335,7 @@ namespace MarsSurvival.Tools
             StrokeSounds();
             if (lostFor <= 0f && Current.Motion == ToolMotion.Spray && Target.Hit && ViewCamera != null)
             {
-                Transform eye = ViewCamera.transform;
-                Vector3 nozzle = eye.position + eye.forward * 0.7f + eye.right * 0.22f - eye.up * 0.25f;
+                Vector3 nozzle = models[Selected].TransformPoint(new Vector3(-0.32f, 0.29f, 0f));   // the rose at the end of the spout
                 MarsSurvival.World.MarsGroundDust.Mist(nozzle, (Target.Point - nozzle).normalized);
             }
 
@@ -485,6 +482,7 @@ namespace MarsSurvival.Tools
             viewRoot.SetParent(MountFor(cam), false);
             pivots = new Transform[Tools.Length];
             models = new Transform[Tools.Length];
+            sizes = new Bounds[Tools.Length];
             for (int i = 0; i < Tools.Length; i++)
             {
                 MarsTool tool = Tools[i];
@@ -506,8 +504,8 @@ namespace MarsSurvival.Tools
                 foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
                 {
                     renderer.shadowCastingMode = ShadowCastingMode.Off;
-                    renderer.receiveShadows = false;
                 }
+                sizes[i] = SizeIn(pivot, model);
                 pivot.gameObject.SetActive(false);
                 pivots[i] = pivot;
                 models[i] = model.transform;
@@ -530,24 +528,22 @@ namespace MarsSurvival.Tools
             switch (tool.Pose)
             {
                 case ToolPose.Point: forward = new Vector3(-0.05f, 0.03f, 1f); up = Vector3.up; break;
-                case ToolPose.Pole: forward = new Vector3(-0.28f, -0.22f, 0.93f); up = Vector3.up; break;
+                case ToolPose.Pole: forward = new Vector3(-0.50f, -0.12f, 0.86f); up = Vector3.up; break;
                 case ToolPose.Camera: forward = Vector3.forward; up = Vector3.up; break;
-                // Upright: leaning a little away and in toward the middle, like a hand holding it up.
-                default: forward = new Vector3(-0.08f, -0.28f, 1f); up = new Vector3(-0.12f, 1f, 0f); break;
+                default: forward = new Vector3(-0.12f, -0.06f, 1f); up = Vector3.up; break;
             }
             return Quaternion.LookRotation(forward, up) * Quaternion.Inverse(Quaternion.LookRotation(tool.ModelForward, tool.ModelUp));
         }
 
         /// <summary>
-        /// Where the glove holds each pose, in camera space (metres). All within the right
-        /// arm's 0.6 m reach from the shoulder when looking straight ahead or down.
+        /// Where the right glove holds each pose, in view space (metres).
         /// </summary>
         private static Vector3 HoldPosition(ToolPose pose)
         {
             switch (pose)
             {
                 case ToolPose.Point: return new Vector3(0.2f, -0.24f, 0.42f);
-                case ToolPose.Pole: return new Vector3(0.2f, -0.28f, 0.4f);
+                case ToolPose.Pole: return new Vector3(0.25f, -0.235f, 0.38f);
                 case ToolPose.Camera: return new Vector3(0.12f, -0.16f, 0.4f);
                 default: return new Vector3(0.22f, -0.28f, 0.42f);
             }
@@ -571,14 +567,7 @@ namespace MarsSurvival.Tools
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
             float settle = 1f - Mathf.Exp(-14f * dt);
-
-            // Mouse sway: the tool lags a little behind where you look.
-            Quaternion now = Aim.rotation;
-            Quaternion delta = Quaternion.Inverse(lastCameraRotation) * now;
-            lastCameraRotation = now;
-            Vector3 euler = delta.eulerAngles;
-            Vector2 look = new Vector2(Mathf.DeltaAngle(0f, euler.y), Mathf.DeltaAngle(0f, euler.x));
-            sway = Vector2.Lerp(sway, Vector2.ClampMagnitude(-look * 0.8f, 8f), 1f - Mathf.Exp(-10f * dt));
+            FirstPersonArms arms = player != null ? player.Arms : null;
 
             // Footsteps: same stride lengths as the astronaut (1.25 m walking, 3.6 m sprinting per two steps).
             float speed = player != null ? player.Speed : 0f;
@@ -590,21 +579,7 @@ namespace MarsSurvival.Tools
             if (grounded && !wasGrounded) landDip = 1f;
             wasGrounded = grounded;
             landDip = Mathf.MoveTowards(landDip, 0f, dt * 3.5f);
-            float strideLength = Mathf.Lerp(1.25f, 3.6f, sprintBlend);
-            if (grounded) walkPhase += dt * 2f * Mathf.PI * speed / strideLength;
-            else walkPhase += dt * 2f; // keep drifting gently in the air
-
-            // Lag a little behind the way you are moving (in camera space).
-            Vector3 velocity = Vector3.zero;
-            if (player != null)
-            {
-                Vector3 moved = player.transform.position - lastPlayerPosition;
-                lastPlayerPosition = player.transform.position;
-                velocity = moved.sqrMagnitude < expedition.Units(5f) * expedition.Units(5f) ? moved / dt : Vector3.zero; // ignore teleports
-                velocity /= Mathf.Max(1e-4f, expedition.Units(1f));
-            }
-            Vector3 localVelocity = Aim.InverseTransformDirection(velocity);
-            lag = Vector3.Lerp(lag, Vector3.ClampMagnitude(-localVelocity * 0.006f, 0.05f), 1f - Mathf.Exp(-6f * dt));
+            float walkPhase = player != null ? player.StridePhase : 0f;     // in step with the boots
 
             float raise = Mathf.Clamp01((Time.unscaledTime - SwitchedAt) / 0.3f);
             raise = 1f - (1f - raise) * (1f - raise) * (1f - raise);
@@ -612,10 +587,18 @@ namespace MarsSurvival.Tools
             // Base pose: where the tool is held, lowered and turned while sprinting.
             Vector3 position = HoldPosition(tool.Pose) + tool.ViewOffset;
             Vector3 angles = Vector3.zero;
-            position += new Vector3(0.05f, -0.07f, -0.06f) * sprintBlend;
-            angles += new Vector3(22f, -24f, 12f) * sprintBlend;
-            position.y -= (1f - raise) * 0.4f;
-            angles.x += (1f - raise) * 30f;
+            if (tool is CropItem) position = (TwoHanded(Selected) ? new Vector3(0f, -0.25f, 0.52f) : new Vector3(0.19f, -0.19f, 0.46f)) - sizes[Selected].center;
+            bool steady = tool.SecondGrip != null || tool is CropItem;      // two hands or an open palm: no swinging it about
+            position += new Vector3(0.05f, -0.07f, -0.06f) * sprintBlend * (steady ? 0.3f : 0.6f);
+            angles += (steady ? new Vector3(0f, -10f, 0f) : new Vector3(14f, -20f, 10f)) * sprintBlend;
+            float taken = (Time.unscaledTime - takenAt) / 0.5f;
+            if (taken >= 1f)
+            {
+                position.y -= (1f - raise) * 0.4f;
+                angles.x += (1f - raise) * 30f;
+            }
+            // On the run a one-handed tool pumps with its arm.
+            if (!steady) position.z += Mathf.Cos(walkPhase) * 0.05f * sprintBlend * moveBlend;
 
             if (Working != null && !AimLost)
             {
@@ -645,7 +628,7 @@ namespace MarsSurvival.Tools
                         break;
                     case ToolMotion.Spray:
                         position.z += 0.05f;
-                        angles.x += 20f + Mathf.Sin(t * 14f) * 3f;
+                        angles.x += 30f + Mathf.Sin(t * 14f) * 3f;
                         break;
                     default:
                         position = Vector3.Lerp(position, new Vector3(0.08f, -0.2f, 0.38f), Mathf.Clamp01(t * 6f));
@@ -676,52 +659,74 @@ namespace MarsSurvival.Tools
             kick = Mathf.MoveTowards(kick, 0f, dt * 4f);
             Vector3 kickOffset = new Vector3(0f, 0f, -kick * 0.05f);
 
-            pivot.localPosition = basePosition + bob + idle + air + lag + kickOffset;
+            // The weight of it: the hands' own springs (FirstPersonArms) carry the tool too.
+            Vector3 swayOffset = arms != null ? arms.Offset : Vector3.zero, swayTilt = arms != null ? arms.Tilt : Vector3.zero;
+            pivot.localPosition = basePosition + bob + idle + air + swayOffset + kickOffset;
             pivot.localRotation = Quaternion.Euler(baseAngles + bobAngles + airAngles +
-                                                   new Vector3(sway.y - kick * 10f, sway.x, -sway.x * 0.6f));
+                                                   swayTilt + new Vector3(-kick * 10f, 0f, 0f));
+            if (taken < 1f && arms != null)
+            {
+                // Just picked up: it starts where it was, the hand already on it, and comes in to you.
+                Vector3 from = pivot.parent.InverseTransformPoint(arms.WithinReach(takenFrom));
+                float t = taken * taken * (3f - 2f * taken);
+                basePosition = position;
+                pivot.localPosition = Vector3.Lerp(from, pivot.localPosition, t);
+            }
         }
 
         // ------------------------------------------------------------------ hand and lamp
 
         /// <summary>
-        /// Puts the astronaut's right glove on the tool's grip: the tool is posed in camera
-        /// space (with bob and sway), then the arm bends to hold it, so tool and hand move
-        /// together. If the grip is out of reach (looking up), the tool is pulled back toward
-        /// the shoulder rather than leaving the hand.
+        /// Puts the gloves on what is held. The tool is posed first, then the arms follow it, so hand and handle never
+        /// part. The body gets the same pose for its shadow.
         /// </summary>
         private void HoldInHand()
         {
-            if (pivots == null || Zoomed) return;
-            if (body == null && player != null) body = player.GetComponentInChildren<MarsAstronautBody>();
-            if (body == null || !body.IsBuilt || !body.gameObject.activeInHierarchy) return;
+            if (pivots == null || Zoomed || player == null) return;
+            FirstPersonArms arms = player.Arms;
+            Transform pivot = pivots[Selected], model = models[Selected];
+            MarsTool tool = Current;
+            if (arms != null && tool is CropItem)
+            {
+                // Resting on an open palm; anything bigger than a hand takes both.
+                Bounds b = sizes[Selected];
+                float half = b.extents.x;
+                bool both = TwoHanded(Selected);
+                Vector3 under = b.center + Vector3.down * b.extents.y * (both ? 0.72f : 0.95f);
+                Vector3 aside = Vector3.right * (both ? half * 0.72f : 0f);
+                Vector3 thumb = both ? new Vector3(0.75f, 0.6f, 0.2f) : new Vector3(0.95f, 0.25f, 0.1f);
+                arms.Hold(true, pivot.TransformPoint(under + aside), pivot.TransformDirection(thumb), 0.3f);
+                if (both) arms.Hold(false, pivot.TransformPoint(under - aside), pivot.TransformDirection(new Vector3(-thumb.x, thumb.y, thumb.z)), 0.3f);
+            }
+            else if (arms != null)
+            {
+                arms.Hold(true, pivot.position, model.TransformDirection(tool.Thumb), 1f);
+                if (tool.SecondGrip.HasValue) arms.Hold(false, model.TransformPoint(tool.SecondGrip.Value), model.TransformDirection(tool.SecondThumb), 0.95f);
+            }
 
-            Transform pivot = pivots[Selected];
-            Vector3 shoulder = body.ShoulderPosition(true);
-            float reach = body.ArmReach(true) * 0.97f;
-            if (player != null && player.IsThirdPerson)
+            if (body == null) body = player.GetComponentInChildren<MarsAstronautBody>();
+            if (body == null || !body.IsBuilt || !body.gameObject.activeInHierarchy) return;
+            body.ReachArm(true, pivot.position, model.TransformDirection(tool.Thumb), body.transform.TransformPoint(new Vector3(0.62f, 0.95f, -0.12f)));
+        }
+
+        /// <summary>A crop too big for one palm.</summary>
+        private bool TwoHanded(int index) { return Tools[index] is CropItem && Mathf.Min(sizes[index].extents.x, sizes[index].extents.z) > 0.085f; }
+
+        private static Bounds SizeIn(Transform pivot, GameObject model)
+        {
+            Bounds all = new Bounds(); bool any = false;
+            foreach (MeshFilter f in model.GetComponentsInChildren<MeshFilter>(true))
             {
-                // Seen from behind: the upper arm hangs at the side and the elbow is bent 90 degrees, the
-                // forearm and the item held level in front. The item rides in the hand (its use motions kept).
-                Transform b = body.transform;
-                Vector3 elbowAt = shoulder - b.up * (reach * 0.5f) + b.right * 0.04f + b.forward * 0.03f;
-                Vector3 hand = elbowAt + b.forward * (reach * 0.5f);
-                Quaternion facing = Quaternion.LookRotation(b.forward, Vector3.up);
-                pivot.position = hand + facing * (pivot.localPosition - basePosition) * b.lossyScale.y;
-                pivot.rotation = facing * pivot.localRotation;
-                body.ReachArm(true, hand, models[Selected].TransformDirection(Vector3.up), elbowAt - b.forward * 0.2f + b.right * 0.1f);
-                return;
+                if (f.sharedMesh == null) continue;
+                Bounds b = f.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 corner = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) * 2 - 1, (i & 2) - 1, (i & 4) / 2 - 1));
+                    corner = pivot.InverseTransformPoint(f.transform.TransformPoint(corner));
+                    if (any) all.Encapsulate(corner); else { all = new Bounds(corner, Vector3.zero); any = true; }
+                }
             }
-            Vector3 grip = pivot.position;
-            Vector3 toGrip = grip - shoulder;
-            if (toGrip.magnitude > reach)
-            {
-                grip = shoulder + toGrip.normalized * reach;
-                pivot.position = grip;
-            }
-            Vector3 handleUp = models[Selected].TransformDirection(Vector3.up);
-            // Elbow out to the side, down and a little back, like holding something in front of you.
-            Vector3 elbowHint = body.transform.TransformPoint(new Vector3(0.62f, 0.95f, -0.12f));
-            body.ReachArm(true, grip, handleUp, elbowHint);
+            return all;
         }
 
         private void BuildLamp(Camera cam)

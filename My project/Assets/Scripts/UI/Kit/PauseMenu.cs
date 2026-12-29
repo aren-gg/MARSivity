@@ -141,7 +141,6 @@ namespace MarsTrainer.UI
             Row(area, "Camera sway and shake", ref n, () => CameraPrefs.Effects ? "On" : "Off", s => CameraPrefs.Effects = !CameraPrefs.Effects);
             Head(area, "Camera control", ref n);
             Row(area, "Look sensitivity", ref n, () => CameraPrefs.SensitivityText, s => CameraPrefs.Sensitivity += s * CameraPrefs.SensitivityStep);
-            Row(area, "Shift lock (Ctrl)", ref n, () => CameraPrefs.ShiftLockSwitch ? "On" : "Off", s => CameraPrefs.ShiftLockSwitch = !CameraPrefs.ShiftLockSwitch);
             Head(area, "Sound", ref n);
             Row(area, "Volume", ref n, () => Mathf.RoundToInt(AudioListener.volume * 100f) + "%", s => AudioListener.volume = Mathf.Clamp01(Mathf.Round((AudioListener.volume + s * 0.1f) * 10f) / 10f));
             return area.gameObject;

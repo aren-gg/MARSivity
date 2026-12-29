@@ -249,11 +249,7 @@ namespace MarsSurvival.UI
             ToolAction plan = belt.Plan;
             float ease = 1f - Mathf.Exp(-15f * dt);
 
-            // Crosshair, progress ring and prompt; the crosshair rides on the mouse pointer when it aims.
-            Vector2 at = Vector2.zero;
-            if (belt.PointerAims) RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, Input.mousePosition, null, out at);
-            crosshair.rectTransform.anchoredPosition = crosshairRing.rectTransform.anchoredPosition = at;
-            ((RectTransform)progressRing.transform.parent).anchoredPosition = at;
+            // Crosshair, progress ring and prompt.
             bool working = belt.Working != null;
             MarsToolPickup pickup = MarsMissionController.Instance == null ? null : MarsMissionController.Instance.Tools;
             string use = pickup == null ? null : pickup.Aimed != null ? "take it" : pickup.UseLabel;
@@ -283,7 +279,7 @@ namespace MarsSurvival.UI
             float shake = Mathf.Clamp01(1f - (now - belt.RefusedAt) / 0.35f);
             promptRect.anchoredPosition = new Vector2(Mathf.Sin(now * 60f) * 10f * shake, -64f);
 
-            UpdateTag(!working && usable, use, click ? plan.Label : null, at, ease, dt);
+            UpdateTag(!working && usable, use, click ? plan.Label : null, Vector2.zero, ease, dt);
 
             // Hotbar: what you carry, in the order you picked it up (keys 1, 2, ...), centred; empty
             // hands, empty bar. The tool in hand keeps its size and gets the accent outline.
@@ -359,7 +355,7 @@ namespace MarsSurvival.UI
             tag.sizeDelta = new Vector2(400f, -y);
 
             Vector2 point; bool behind;
-            if (belt.PointerAims || !belt.Target.Hit || !ToCanvas(belt.Target.Point, out point, out behind) || behind || (point - cross).sqrMagnitude > 300f * 300f) point = cross;
+            if (!belt.Target.Hit || !ToCanvas(belt.Target.Point, out point, out behind) || behind || (point - cross).sqrMagnitude > 300f * 300f) point = cross;
             Vector2 half = canvasRect.rect.size * 0.5f;
             Vector2 to = point + new Vector2(150f, 90f);
             to.x = Mathf.Clamp(to.x, -half.x + 90f, half.x - 430f); to.y = Mathf.Clamp(to.y, -half.y + 260f, half.y - 110f);

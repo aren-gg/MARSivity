@@ -500,7 +500,9 @@ namespace MarsSurvival.UI
         {
             if (rover == null) rover = FindObjectOfType<MarsSurvival.Vehicles.MarsRover>();
             bool driving = rover != null && rover.IsDriven, near = rover != null && rover.PlayerNear;
-            if (drive.gameObject.activeSelf != driving) { drive.gameObject.SetActive(driving); driveKeys.gameObject.SetActive(driving); }
+            bool dials = driving && !MarsSurvival.Vehicles.RoverCockpit.Shown;     // in the cabin the rover's own instruments tell it
+            if (drive.gameObject.activeSelf != dials) drive.gameObject.SetActive(dials);
+            if (driveKeys.gameObject.activeSelf != driving) driveKeys.gameObject.SetActive(driving);
             if (ridePrompt.gameObject.activeSelf != near) ridePrompt.gameObject.SetActive(near);
             if (driving && !wasDriving) driveHintsUntil = Time.unscaledTime + 9f;
             wasDriving = driving;

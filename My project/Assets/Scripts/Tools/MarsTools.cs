@@ -79,8 +79,13 @@ namespace MarsSurvival.Tools
         public readonly Vector3 ModelForward;
         /// <summary>Model-space direction that should face up (or toward the sky side).</summary>
         public readonly Vector3 ModelUp;
-        /// <summary>Model-space point the glove closes around. The handle runs along the model's Y axis.</summary>
+        /// <summary>Model-space point the right glove closes around.</summary>
         public readonly Vector3 Grip;
+        /// <summary>Which way the handle runs through the right fist, toward the thumb (model space).</summary>
+        public Vector3 Thumb = Vector3.up;
+        /// <summary>Where the left glove holds on, for tools that take two hands, and its own thumb direction.</summary>
+        public Vector3? SecondGrip;
+        public Vector3 SecondThumb = Vector3.up;
         /// <summary>Extra shift of the held position (camera space, metres) for bulky tools.</summary>
         public Vector3 ViewOffset;
         public Texture2D Icon;
@@ -196,7 +201,13 @@ namespace MarsSurvival.Tools
 
         // The blade is at the -Y end, the D-handle at +Y.
         public RegolithShovel() : base("regolith_shovel", "Shovel", "Sow a seed in an empty greenhouse plot. R picks which seed.",
-            ToolPose.Pole, Vector3.down, Vector3.forward, new Vector3(0f, 0.85f, 0f)) { } // held by the D-handle
+            ToolPose.Pole, Vector3.down, Vector3.forward, new Vector3(0f, 0.925f, 0f))
+        {
+            // Right fist round the bar of the D-handle, left hand under the shaft.
+            Thumb = Vector3.left;
+            SecondGrip = new Vector3(0f, 0.56f, 0f);
+            SecondThumb = Vector3.down;
+        }
 
         public override ToolMotion Motion { get { return ToolMotion.Dig; } }
 
@@ -239,10 +250,11 @@ namespace MarsSurvival.Tools
     {
         // Watering can: the spout points along OBJ +X (Unity -X).
         public HydroSprayer() : base("hydro_sprayer", "Sprayer", "Water a sown plot: it grows until ripe (lettuce 30 s, tomato 1 min, watermelon 2 min).",
-            ToolPose.Upright, Vector3.left, Vector3.up, new Vector3(0f, 0.16f, 0.11f))
+            ToolPose.Upright, Vector3.left, Vector3.up, new Vector3(0f, 0.38f, 0f))
         {
-            // Carried by the side of the tank, like a watering can, so the tank stays in view.
-            ViewOffset = new Vector3(0f, 0.02f, 0.02f);
+            // Carried by the handle on top, which runs from back to spout.
+            Thumb = Vector3.left;
+            ViewOffset = new Vector3(0f, 0.13f, 0.10f);
         }
 
         public override ToolMotion Motion { get { return ToolMotion.Spray; } }
