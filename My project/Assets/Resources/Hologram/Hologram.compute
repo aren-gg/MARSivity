@@ -79,7 +79,7 @@ void Move(uint3 id : SV_DispatchThreadID)
                 float up = saturate((home.y - _Bottom) / (_Top - _Bottom));
                 s.wait = max(s.wait, (0.8 + 1.7 * up + 0.5 * h.plate) * (0.25 + 0.75 * hit));
             }
-            else { s.heat = max(s.heat, 0.3); s.wait = max(s.wait, 0.06); }
+            else if (dot(s.offset, s.offset) < 0.02) { s.heat = max(s.heat, 0.3); s.wait = max(s.wait, 0.06); }   // only shards at home: one adrift beside you must still leave
         }
         if (far < r + 0.015 && !homing)       // never inside the suit
         {

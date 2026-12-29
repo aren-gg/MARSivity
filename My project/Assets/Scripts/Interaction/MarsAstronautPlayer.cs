@@ -118,7 +118,7 @@ namespace MarsSurvival.Interaction
         public Transform EyeTransform { get { return eye != null ? eye : (viewCamera != null ? viewCamera.transform : null); } }
         private Transform pointerAim;
         /// <summary>True when the visible mouse pointer aims and clicks (third person, shift lock off, not dragging the view).</summary>
-        public bool PointerAims { get { return !CameraLocked && Cursor.visible && !dragActive && viewCamera != null && !Application.isBatchMode; } }   // headless runs have no pointer
+        public bool PointerAims { get { return !CameraLocked && Cursor.visible && !dragActive && viewCamera != null && !MarsSurvival.Gameplay.MarsMissionController.Automated; } }   // the automatic check has no pointer: it turns the head
         public bool IsSprinting { get { return sprinting; } }
         /// <summary>The suited body (for the wardrobe preview).</summary>
         public MarsAstronautBody Body { get { return body; } }
@@ -943,6 +943,15 @@ namespace MarsSurvival.Interaction
                 if (eye != null) eye.localRotation = Quaternion.identity;
             }
             PlaceCamera(0f);
+            // In third person E and the tools follow the crosshair, so it is the camera behind that must point there.
+            for (int pass = 0; pass < 6 && viewCamera != null && cameraDistance > 0f && viewCamera.transform.parent == rig; pass++)
+            {
+                Vector3 d = point - viewCamera.transform.position;
+                if (d.sqrMagnitude < 1e-6f) return;
+                yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+                pitch = Mathf.Clamp(-Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg, -80f, 80f);
+                PlaceCamera(0f);
+            }
         }
 
         /// <summary>F2: hand the camera to the free inspection camera, or take it back.</summary>
