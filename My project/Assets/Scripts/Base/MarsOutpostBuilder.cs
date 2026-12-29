@@ -426,8 +426,8 @@ namespace MarsSurvival.Base
             // Wide enough that the door is open before a sprinting astronaut reaches it.
             script.openRange = 3.5f;
             script.secondsToOpen = 0.45f;
-            script.leafA = Leaf(door.transform, alongZ ? doorLeafZ : doorLeafX);
-            script.leafB = Leaf(door.transform, alongZ ? doorLeafZ : doorLeafX);
+            script.leafA = Leaf(door.transform, alongZ, o, false);
+            script.leafB = Leaf(door.transform, alongZ, o, true);
             script.blocker = door.AddComponent<BoxCollider>();
             script.blocker.center = new Vector3(0f, o.top * 0.5f, 0f);
             script.blocker.size = alongZ ? new Vector3(T + 0.3f, o.top, o.width) : new Vector3(o.width, o.top, T + 0.3f);
@@ -435,10 +435,20 @@ namespace MarsSurvival.Base
             return script;
         }
 
-        private Transform Leaf(Transform door, Mesh mesh)
+        /// <summary>One half of a sliding door: the modelled leaf (1 m wide, 2.4 m high, meeting edge at its +x), turned
+        /// round for the other half; or the simple code-built one when the model is missing.</summary>
+        private Transform Leaf(Transform door, bool alongZ, Opening o, bool other)
         {
             GameObject leaf = new GameObject("Leaf");
             leaf.transform.SetParent(door, false);
+            GameObject model = moduled ? OutpostModules.Piece("DoorLeaf", leaf.transform, owned) : null;
+            if (model != null)
+            {
+                model.transform.localRotation = Quaternion.Euler(0f, (alongZ ? -90f : 0f) + (other ? 180f : 0f), 0f) * OutpostModules.ImportFix;
+                leaf.transform.localScale = alongZ ? new Vector3(1f, o.top / 2.4f, o.width * 0.5f) : new Vector3(o.width * 0.5f, o.top / 2.4f, 1f);
+                return leaf.transform;
+            }
+            Mesh mesh = alongZ ? doorLeafZ : doorLeafX;
             leaf.AddComponent<MeshFilter>().sharedMesh = mesh;
             leaf.AddComponent<MeshRenderer>().sharedMaterials = doorLeafMaterials;
             return leaf.transform;
@@ -504,7 +514,11 @@ namespace MarsSurvival.Base
                 if (!sharedBackWall) Wall(Back, r, height, wallMaterial, back ?? new Opening[0]);
                 Wall(Front, r, height, wallMaterial, front ?? new Opening[0]);
                 // Dimmer in a small room; the ceiling panels and cove lamps do the rest.
-                Lamp(r.CentreX, height - 0.75f, r.CentreZ, Mathf.Max(r.Width, r.Depth) * 0.75f + 4f, Mathf.Clamp(r.Width * r.Depth / 90f, 0.22f, 0.95f));
+                if (r.Width > 13f)      // the garage: under the two rows of high-bay lamps, near enough to light the walls
+                    for (int k = 0; k < 4; k++) Lamp(r.CentreX + (k < 2 ? -3.4f : 3.4f), 3.7f, r.CentreZ + (k % 2 == 0 ? -2.7f : 2.7f), 6f, 1.9f);
+                else if (r.Width > 8f)  // the resources room: one at each end
+                    for (int k = -1; k <= 1; k += 2) Lamp(r.CentreX + k * 2.2f, height - 0.3f, r.CentreZ, 6.5f, 0.55f);
+                else Lamp(r.CentreX, height - 0.75f, r.CentreZ, Mathf.Max(r.Width, r.Depth) * 0.75f + 4f, Mathf.Clamp(r.Width * r.Depth / 90f, 0.22f, 0.95f));
                 return;
             }
             g.Box(Charcoal, plinth, -depth, -0.1f);
@@ -748,7 +762,13 @@ namespace MarsSurvival.Base
             else
             {
                 // Under the hanging light ring of the tall printed dome.
-                Lamp(0f, 4.6f, 0f, 14f, 1.6f);
+                // Important: a mesh takes 8 lamps, and these must not lose their places to the next rooms' as you turn.
+                Lamp(0f, 4.6f, 0f, 10f, 1.5f).renderMode = LightRenderMode.ForcePixel;
+                for (int k = 0; k < 4; k++)     // one over each quarter of the bench
+                {
+                    float turn = (45f + 90f * k) * Mathf.Deg2Rad;
+                    Lamp(Mathf.Cos(turn) * 3.7f, 2.7f, Mathf.Sin(turn) * 3.7f, 3.4f, 0.35f).renderMode = LightRenderMode.ForcePixel;
+                }
             }
 
             // The middle of the hub holds the hologram of Mars (HubHologram).
@@ -849,15 +869,24 @@ namespace MarsSurvival.Base
                 doors[inner].openRange = doors[doors.Count - 1].openRange = 1.9f;
                 doors[inner].secondsToOpen = doors[doors.Count - 1].secondsToOpen = 0.7f;
             }
-            // Hazard stripes on the floor and dust-extraction grilles on the walls.
-            for (int i = 0; i < 5; i++)
+            // (The airlock's markings, grilles and lamps are part of its model.)
+            if (moduled)
             {
-                g.Box(Orange, -1.5f + i * 0.65f, 0f, 16.35f, -1.2f + i * 0.65f, 0.005f, 16.7f);
-                g.Box(Orange, -1.5f + i * 0.65f, 0f, 13.3f, -1.2f + i * 0.65f, 0.005f, 13.65f);
+                Lamp(-1.0f, 1.95f, 15f, 2.2f, 0.12f);   // over the helmets and gloves
+                Lamp(1.0f, 1.95f, 14.3f, 2.2f, 0.12f);  // over the pressure panel
             }
-            g.Box(Purple, -1.7f, 0.3f, 14.2f, -1.66f, 0.9f, 15.8f);
-            g.Box(Purple, 1.66f, 0.3f, 14.2f, 1.7f, 0.9f, 15.8f);
-            g.Box(GlowOrange, -0.4f, 2.25f, 16.7f, 0.4f, 2.35f, 16.74f);
+            if (!moduled)
+            {
+                // Hazard stripes on the floor and dust-extraction grilles on the walls.
+                for (int i = 0; i < 5; i++)
+                {
+                    g.Box(Orange, -1.5f + i * 0.65f, 0f, 16.35f, -1.2f + i * 0.65f, 0.005f, 16.7f);
+                    g.Box(Orange, -1.5f + i * 0.65f, 0f, 13.3f, -1.2f + i * 0.65f, 0.005f, 13.65f);
+                }
+                g.Box(Purple, -1.7f, 0.3f, 14.2f, -1.66f, 0.9f, 15.8f);
+                g.Box(Purple, 1.66f, 0.3f, 14.2f, 1.7f, 0.9f, 15.8f);
+                g.Box(GlowOrange, -0.4f, 2.25f, 16.7f, 0.4f, 2.35f, 16.74f);
+            }
             End();
         }
 
@@ -885,8 +914,13 @@ namespace MarsSurvival.Base
             AddCollider(-w - t - 0.1f, -depth, 0f, w + t + 0.1f, 0f, length);
             if (moduled)
             {
-                // The printed tunnel module is the tube, deck and lights; only the floor collider stays.
+                // The printed tunnel module is the tube and deck; the floor's collider and its lamps are added.
                 ClearFrame();
+                for (int k = 0, n = length > 4f ? 3 : 1; k < n; k++)
+                {
+                    float at = Mathf.Lerp(from, to, (k + 0.5f) / n);
+                    Lamp(alongX ? at : 0f, 2.5f, alongX ? 0f : at, 3.4f, 0.45f);
+                }
                 End();
                 return;
             }

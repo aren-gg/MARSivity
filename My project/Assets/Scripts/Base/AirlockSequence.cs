@@ -40,7 +40,7 @@ namespace MarsSurvival.Base
             dark.EnableKeyword("_EMISSION");
             innerLamp = Piece(PrimitiveType.Cube, new Vector3(0f, 2.28f, 13.36f), new Vector3(0.7f, 0.05f, 0.05f));
             outerLamp = Piece(PrimitiveType.Cube, new Vector3(0f, 2.24f, 16.64f), new Vector3(0.7f, 0.05f, 0.05f));
-            dome = Piece(PrimitiveType.Sphere, new Vector3(1.42f, 2.08f, 15f), Vector3.one * 0.16f);
+            dome = Piece(PrimitiveType.Sphere, new Vector3(1.57f, 2.06f, 15f), Vector3.one * 0.09f);   // on the middle rib
             sweep = new GameObject("Airlock beacon light").AddComponent<Light>();
             sweep.transform.SetParent(home.transform, false);
             sweep.transform.localPosition = new Vector3(1.3f, 2.08f, 15f);
@@ -107,7 +107,7 @@ namespace MarsSurvival.Base
             sweep.transform.localRotation = Quaternion.Euler(28f, Time.time * 260f, 0f);
             Glow(innerLamp, Shut(inner) ? Red : Green, 1.5f);
             Glow(outerLamp, Shut(outer) ? Red : Green, 1.5f);
-            Glow(dome, Amber, left > 0f ? 1.1f : 0.06f);
+            Glow(dome, Amber, left > 0f ? 1.1f : 0.22f);
         }
 
         private static bool Shut(MarsOutpostDoor door) { return door.Locked || door.partner.Open01 > 0.001f; }

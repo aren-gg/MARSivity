@@ -113,8 +113,8 @@ Shader "Mars/Surface"
                 }
                 else if (kind == 3)  // woven wall cloth
                 {
-                    float2 w = q * 210; float over = sin(w.x) * sin(w.y);
-                    float t = saturate(1.4 - away / 2.2);
+                    float2 w = q * 760; float over = sin(w.x) * sin(w.y);      // a thread every 8 mm
+                    float t = saturate(1.7 - (fwidth(w.x) + fwidth(w.y)) * 0.55);
                     s.albedo *= (1 + 0.16 * over * t) * (0.90 + 0.16 * cloud) * (0.96 + 0.08 * grain);
                     float3 u = a.x > a.z ? float3(0, 0, 1) : float3(1, 0, 0);
                     push = (u * cos(w.x) + float3(0, 1, 0) * cos(w.y)) * 0.12 * t;
@@ -155,6 +155,11 @@ Shader "Mars/Surface"
                 {
                     float brush = Noise(p * float3(240, 8, 240)); float t = saturate(1.5 - away / 3);
                     s.albedo *= 0.88 + 0.14 * cloud; s.smoothness *= (0.78 + 0.3 * cloud) * lerp(1, 0.85 + 0.3 * brush, t); push = (brush - 0.5) * a.yzx * 0.05 * t;
+                }
+                else if (kind == 11)  // acoustic sheet: rows of 5 mm holes, 14 mm apart
+                {
+                    float2 h = q / 0.014; float r = length(frac(h) - 0.5), t = saturate(1.6 - fwidth(h.x + h.y) * 2.8);
+                    s.albedo *= (0.94 + 0.08 * cloud) * lerp(0.90, 1 - 0.82 * smoothstep(0.23, 0.16, r), t); s.smoothness *= 0.8 + 0.3 * cloud;
                 }
                 return push;
             }

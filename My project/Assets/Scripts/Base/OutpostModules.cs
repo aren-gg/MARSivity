@@ -40,10 +40,30 @@ namespace MarsSurvival.Base
         /// <summary>True when the module models are in Resources (the hub is the one that must be there).</summary>
         public static bool Available => Resources.Load<GameObject>(ResourceFolder + "/Hub") != null;
 
+        private static readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
+
+        /// <summary>One loose piece (the sliding doors' leaf) with the modules' materials, or null if it is not there. Call after <see cref="Attach"/>.</summary>
+        public static GameObject Piece(string name, Transform parent, List<Object> owned)
+        {
+            GameObject prefab = Resources.Load<GameObject>(ResourceFolder + "/" + name);
+            if (prefab == null) return null;
+            GameObject piece = Object.Instantiate(prefab, parent, false);
+            piece.name = name;
+            foreach (MeshRenderer renderer in piece.GetComponentsInChildren<MeshRenderer>()) Dress(renderer, owned);
+            return piece;
+        }
+
+        private static void Dress(MeshRenderer renderer, List<Object> owned)
+        {
+            Material[] slots = renderer.sharedMaterials;
+            for (int i = 0; i < slots.Length; i++) slots[i] = Material(materials, slots[i] != null ? slots[i].name : "", owned);
+            renderer.sharedMaterials = slots;
+        }
+
         /// <summary>Places every module under <paramref name="root"/>. Returns how many were found.</summary>
         public static int Attach(Transform root, List<Object> owned)
         {
-            var materials = new Dictionary<string, Material>();
+            materials.Clear();
             int placed = 0;
             foreach (string name in Pieces)
             {
@@ -56,12 +76,15 @@ namespace MarsSurvival.Base
                 module.transform.localScale = Vector3.one;
                 foreach (MeshRenderer renderer in module.GetComponentsInChildren<MeshRenderer>())
                 {
-                    Material[] slots = renderer.sharedMaterials;
-                    for (int i = 0; i < slots.Length; i++) slots[i] = Material(materials, slots[i] != null ? slots[i].name : "", owned);
-                    renderer.sharedMaterials = slots;
+                    Dress(renderer, owned);
                     bool solid = renderer.gameObject.name.EndsWith(" solid");
                     renderer.shadowCastingMode = solid ? UnityEngine.Rendering.ShadowCastingMode.TwoSided
                         : UnityEngine.Rendering.ShadowCastingMode.On;
+                    // The furniture is a mesh per part of the room ("Hub NE trim"). No sun reaches it, so it need not be drawn
+                    // again into the shadow maps; the dome's ribs and the greenhouse, under glass, do cast.
+                    bool furniture = renderer.gameObject.name.Split(' ').Length > 2;
+                    if (furniture && name != "Greenhouse" && !renderer.gameObject.name.StartsWith("Hub high"))
+                        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     if (!solid) continue;
                     MeshFilter filter = renderer.GetComponent<MeshFilter>();
                     if (filter != null && filter.sharedMesh != null && filter.sharedMesh.isReadable)
@@ -88,6 +111,30 @@ namespace MarsSurvival.Base
                 case "Shell Regolith": m = Lit(key, Hex(0x8E5748), 0.05f, 0f); break;
                 case "Int Fabric": m = Lit(key, Hex(0xA99C88), 0.12f, 0f); break;
                 case "Int Wood": m = Lit(key, Hex(0xA67B50), 0.4f, 0f); break;
+                case "Int Timber": case "Int Slat": m = Lit(key, Hex(0xA87A4C), 0.38f, 0f); break;
+                case "Int Quilt": m = Lit(key, Hex(0xC9C1B2), 0.12f, 0f); break;
+                case "Int Cloth Orange": m = Lit(key, Hex(0xA94A26), 0.12f, 0f); break;
+                case "Int Cloth Teal": m = Lit(key, Hex(0x2C666B), 0.12f, 0f); break;
+                case "Int Cloth Slate": m = Lit(key, Hex(0x3C4552), 0.12f, 0f); break;
+                case "Int Cloth Sand": m = Lit(key, Hex(0xA88E65), 0.12f, 0f); break;
+                case "Int Perforated": m = Lit(key, Hex(0xCBC5B9), 0.3f, 0f); break;
+                case "Int Panel Grey": m = Lit(key, Hex(0x83878C), 0.42f, 0f); break;
+                case "Int Floor": m = Lit(key, Hex(0x7F7B75), 0.48f, 0f); break;
+                case "Int Plastic": m = Lit(key, Hex(0x24272D), 0.42f, 0f); break;
+                case "Int Brushed": m = Lit(key, Hex(0xA2A8AF), 0.62f, 0.85f); break;
+                case "Int Copper": m = Lit(key, Hex(0xB0663A), 0.62f, 0.85f); break;
+                case "Int Handrail": m = Lit(key, Hex(0xD19C1E), 0.5f, 0f); break;
+                case "Int Cable Blue": m = Lit(key, Hex(0x2D5F8C), 0.4f, 0f); break;
+                case "Int Cable Red": m = Lit(key, Hex(0x9A3829), 0.4f, 0f); break;
+                case "Int Clear": m = Glass(key, new Color(0.74f, 0.84f, 0.88f, 0.16f), Color.black); break;
+                case "Int Water": m = Lit(key, Hex(0x123A55), 0.88f, 0f, Hex(0x2E8FD6) * 0.35f); break;
+                case "Int Display": m = Lit(key, Hex(0x05090C), 0.82f, 0f); break;
+                case "Int Display Cyan": m = Lit(key, Color.black, 0.6f, 0f, Hex(0x49C6DC) * 0.95f); break;
+                case "Int Display Green": m = Lit(key, Color.black, 0.6f, 0f, Hex(0x6CCB7A) * 0.9f); break;
+                case "Int Display Amber": m = Lit(key, Color.black, 0.6f, 0f, Hex(0xF0AE48) * 0.95f); break;
+                case "Int Display White": m = Lit(key, Color.black, 0.6f, 0f, Hex(0xD9E6EA) * 0.95f); break;
+                case "Int Display Dim": m = Lit(key, Color.black, 0.6f, 0f, Hex(0x1B4650) * 0.7f); break;
+                case "Int Light Cool": m = Lit(key, Color.black, 0.6f, 0f, Hex(0xE4F1FF) * 1.3f); break;
                 case "Int Leaf": m = Lit(key, Hex(0x4F7A38), 0.3f, 0f); m.SetFloat("_BumpScale", 0.5f); break;
                 case "Int Screen": m = Lit(key, Hex(0x06161B), 0.85f, 0f, Hex(0x3FB8C8) * 0.22f); break;
                 case "Shell Printed Dark": m = Lit(key, Hex(0x8C8278), 0.1f, 0f); break;
@@ -119,7 +166,8 @@ namespace MarsSurvival.Base
 
         /// <summary>
         /// Turns on the shading baked into the models (u: how open to the room, v: how sharp an edge) and picks the
-        /// surface drawn on top: 1 printed layers, 2 painted panel, 3 cloth, 4 deck plate, 5 loose soil, 6 wood.
+        /// surface drawn on top: 1 printed layers, 2 painted panel, 3 cloth, 4 deck plate, 5 loose soil, 6 wood,
+        /// 8 timber along x, 9 upright timber, 10 brushed metal, 11 perforated sheet.
         /// </summary>
         private static void Finish(Material m, string key)
         {
@@ -128,9 +176,14 @@ namespace MarsSurvival.Base
             else if (key == "Int Fabric") pattern = 3f;
             else if (key == "Int Deck" || key == "Int Rubber") { pattern = 4f; wear = 0.5f; }
             else if (key == "Shell Regolith") { pattern = 5f; m.SetFloat("_ClearCoatMask", 0f); m.SetFloat("_ClearCoatSmoothness", 0f); }
-            else if (key == "Int Wood") pattern = 6f;
-            else if (key.Contains("Accent") || key.Contains("Hull") || key.Contains("Gunmetal") || key == "Int Panel" || key == "Int Hazard" || key == "Shell Signal Red") { pattern = 2f; wear = key.StartsWith("Shell") ? 0.9f : 0.45f; }
-            if (key.Contains("Light") || key.Contains("Glass")) return;
+            else if (key == "Int Wood" || key == "Int Timber") { pattern = 8f; wear = 0f; }
+            else if (key == "Int Slat") pattern = 9f;
+            else if (key == "Int Quilt" || key.StartsWith("Int Cloth")) pattern = 3f;
+            else if (key == "Int Perforated") pattern = 11f;
+            else if (key == "Int Brushed" || key == "Int Copper" || key == "Shell Steel") pattern = 10f;
+            else if (key == "Int Panel" || key == "Int Panel Grey" || key == "Int Floor") { pattern = 2f; wear = 0.12f; }
+            else if (key.Contains("Accent") || key.Contains("Hull") || key.Contains("Gunmetal") || key == "Int Hazard" || key == "Int Handrail" || key == "Shell Signal Red") { pattern = 2f; wear = key.StartsWith("Shell") ? 0.9f : 0.45f; }
+            if (key.Contains("Light") || key.Contains("Glass") || key == "Int Clear" || key.StartsWith("Int Display ")) return;
             m.SetColor("_SpecColor", new Color(1f, pattern, wear, 0f));
         }
 

@@ -54,6 +54,12 @@ namespace MarsSurvival.Base
             Room("Garage", new Vector3(14.2f, 2.2f, 0f), new Vector3(13.5f, 4.4f, 11f), new Vector3(-0.6f, 1.2f, 3.6f));   // seen from beside the rover, not from inside its cabin
             Room("Greenhouse", new Vector3(0f, 1.4f, -12.5f), new Vector3(7f, 2.8f, 11f));
             Room("Storage", new Vector3(-11.7f, 1.4f, 0f), new Vector3(8.5f, 2.8f, 8f));
+            Room("Airlock", new Vector3(0f, 1.4f, 15f), new Vector3(3.4f, 2.8f, 3.5f));
+            Room("Airlock tunnel", new Vector3(0f, 1.5f, 9.2f), new Vector3(3f, 3f, 7.8f));
+            Room("Storage tunnel", new Vector3(-6.4f, 1.5f, 0f), new Vector3(2f, 3f, 3f));
+            Room("Garage tunnel", new Vector3(6.4f, 1.5f, 0f), new Vector3(2f, 3f, 3f));
+            Room("Greenhouse tunnel", new Vector3(0f, 1.5f, -6.1f), new Vector3(3f, 3f, 1.6f));
+            Anchor();
             outdoors = Probe("Outdoors", new Vector3(400f, 200f, 400f), 0);
             outdoors.boxProjection = false;
             outdoors.cullingMask = 1 << MarsTerrainInset.GroundLayer;
@@ -100,6 +106,7 @@ namespace MarsSurvival.Base
             foreach (Renderer b in beacons) b.SetPropertyBlock(look);
             Wave();
             Reflections();
+            Unseen();
             Adjust(day);
         }
 
@@ -132,6 +139,27 @@ namespace MarsSurvival.Base
         }
         private readonly List<ReflectionProbe> rooms = new List<ReflectionProbe>();
 
+        /// <summary>Ties each part of the building and each door to the reflections of the room it stands in. Left alone, a part
+        /// picks by its world bounds, which stick out of the room as the base stands at an angle, and mirrors the sky.</summary>
+        private void Anchor()
+        {
+            foreach (MeshRenderer r in outpost.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                Transform part = r.transform;
+                while (part != null && part != outpost.transform && part.name != "DoorLeaf" && !part.name.EndsWith(" module")) part = part.parent;
+                if (part == null || part == outpost.transform) continue;
+                Vector3 at = outpost.transform.InverseTransformPoint(r.bounds.center);
+                float best = float.MaxValue;
+                foreach (ReflectionProbe room in rooms)
+                {
+                    float away = new Bounds(room.transform.localPosition + room.center, room.size).SqrDistance(at);
+                    if (away >= best) continue;
+                    best = away;
+                    r.probeAnchor = room.transform;
+                }
+            }
+        }
+
         private ReflectionProbe Probe(string title, Vector3 size, int importance)
         {
             var probe = new GameObject(title + " reflections").AddComponent<ReflectionProbe>();
@@ -161,6 +189,87 @@ namespace MarsSurvival.Base
                 rooms.RemoveAt(rooms.Count - 1);
                 probesIn = 0.2f;
             }
+        }
+
+        // ------------------------------------------------------------------ rooms out of sight
+
+        /// <summary>A room off the hub: the module its furniture belongs to, and the middle of the tunnel to it.</summary>
+        private sealed class Wing
+        {
+            public string piece;
+            public Vector3 way;
+            public bool reached;
+            public readonly List<Renderer> things = new List<Renderer>();
+            public readonly List<MarsOutpostDoor> doors = new List<MarsOutpostDoor>();
+        }
+
+        private readonly Wing[] wings =
+        {
+            new Wing { piece = "Storage", way = new Vector3(-6.4f, 0f, 0f) }, new Wing { piece = "Utilities", way = new Vector3(6.4f, 0f, 0f) },
+            new Wing { piece = "Greenhouse", way = new Vector3(0f, 0f, -6.1f) }, new Wing { piece = "Tunnel3", way = new Vector3(0f, 0f, 5.6f) },
+        };
+        private readonly List<Renderer> hubThings = new List<Renderer>();
+        private float unseenIn = 3f;
+
+        /// <summary>Does not draw the furniture of a room while the doors on the way to it are shut and you are not near them.
+        /// The walls stay, so the door windows never show a hole. From outside everything is drawn.</summary>
+        private void Unseen()
+        {
+            if (rooms.Count > 0) return;   // the reflections still want every room
+            if (unseenIn > 0f)
+            {
+                if ((unseenIn -= Time.deltaTime) <= 0f) Sort();
+                return;
+            }
+            Camera main = Camera.main;
+            Transform viewer = main != null ? main.transform : MarsOutpost.Viewer;
+            if (viewer == null) return;
+            Vector3 at = outpost.transform.InverseTransformPoint(viewer.position);
+            at.y = 0f;
+            bool outside = !outpost.Sheltered(viewer.position);
+            Wing here = null;
+            foreach (Wing w in wings)
+            {
+                w.reached = (at - w.way).sqrMagnitude < 25f;
+                foreach (MarsOutpostDoor d in w.doors) w.reached |= d != null && d.Open01 > 0f;
+                if (Vector3.Dot(at, w.way.normalized) > w.way.magnitude + 0.5f) here = w;
+            }
+            bool hub = outside || here == null || here.reached;
+            Draw(hubThings, hub);
+            foreach (Wing w in wings) Draw(w.things, outside || w == here || (hub && w.reached));
+        }
+
+        private static void Draw(List<Renderer> things, bool on)
+        {
+            foreach (Renderer r in things) if (r != null && r.forceRenderingOff == on) r.forceRenderingOff = !on;
+        }
+
+        private void Sort()
+        {
+            foreach (MeshRenderer r in outpost.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                string[] words = r.name.Split(' ');
+                if (words.Length < 3 || (words[2] != "solid" && words[2] != "trim"))
+                {
+                    // Not part of the building's models: the shop, pump and desk, or the beds, plants and tool shed.
+                    Transform part = r.transform;
+                    while (part != outpost.transform && part.name != "DoorLeaf" && !part.name.EndsWith(" module")) part = part.parent;
+                    Vector3 at = outpost.transform.InverseTransformPoint(r.bounds.center);
+                    if (part != outpost.transform || at.y < 0f || at.y > 3f) continue;
+                    if (at.x < -7.6f && at.x > -16f && Mathf.Abs(at.z) < 4f) wings[0].things.Add(r);
+                    else if (at.z < -7f && at.z > -18f && Mathf.Abs(at.x) < 3.5f) wings[2].things.Add(r);
+                    continue;
+                }
+                if (words[0] == "Hub") hubThings.Add(r);
+                foreach (Wing w in wings) if (words[0] == w.piece) w.things.Add(r);
+            }
+            foreach (MarsOutpostDoor d in outpost.GetComponentsInChildren<MarsOutpostDoor>(true))
+                foreach (Wing w in wings)
+                {
+                    Vector3 off = outpost.transform.InverseTransformPoint(d.transform.position) - w.way;
+                    off.y = 0f;
+                    if (off.sqrMagnitude < 4f) w.doors.Add(d);
+                }
         }
 
         // ------------------------------------------------------------------ light
