@@ -51,7 +51,7 @@ namespace MarsSurvival.Base
                     if (m != null && m.name == "Shell Window") { windows = m; break; }
 
             Room("Hub", new Vector3(0f, 3f, 0f), new Vector3(10.5f, 6f, 10.5f));
-            Room("Garage", new Vector3(14.2f, 2.2f, 0f), new Vector3(13.5f, 4.4f, 11f));
+            Room("Garage", new Vector3(14.2f, 2.2f, 0f), new Vector3(13.5f, 4.4f, 11f), new Vector3(-0.6f, 1.2f, 3.6f));   // seen from beside the rover, not from inside its cabin
             Room("Greenhouse", new Vector3(0f, 1.4f, -12.5f), new Vector3(7f, 2.8f, 11f));
             Room("Storage", new Vector3(-11.7f, 1.4f, 0f), new Vector3(8.5f, 2.8f, 8f));
             outdoors = Probe("Outdoors", new Vector3(400f, 200f, 400f), 0);
@@ -123,10 +123,11 @@ namespace MarsSurvival.Base
 
         // ------------------------------------------------------------------ reflections
 
-        private void Room(string title, Vector3 centre, Vector3 size)
+        private void Room(string title, Vector3 centre, Vector3 size, Vector3 from = default)
         {
             ReflectionProbe probe = Probe(title, size, 2);
-            probe.transform.localPosition = centre;
+            probe.transform.localPosition = centre + from;
+            probe.center = -from;
             rooms.Add(probe);
         }
         private readonly List<ReflectionProbe> rooms = new List<ReflectionProbe>();

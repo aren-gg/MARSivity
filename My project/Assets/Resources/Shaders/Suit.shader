@@ -58,6 +58,7 @@ Shader "Mars/Suit"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Assets/MarsWeather/Shaders/MarsSky.hlsl"
             #include "MarsRooms.hlsl"
+            #include "MarsMirror.hlsl"
             float _MarsSuitDust;    // 0 fresh from the airlock, 1 after a long day out
             float4 _MarsSuitFeet;   // where the wearer stands
 
@@ -70,28 +71,6 @@ Shader "Mars/Suit"
                 o.positionCS = p.positionCS; o.world = p.positionWS; o.normal = n.normalWS; o.tangent = float4(n.tangentWS, v.tangent.w * GetOddNegativeScale());
                 o.uv = v.uv; o.baked = v.color; o.fog = ComputeFogFactor(p.positionCS.z);
                 return o;
-            }
-
-            // What a mirror outdoors would show: sky above, sunlit sand below with the wearer's shadow on it, low hills between.
-            float3 Surroundings(float3 from, float3 r)
-            {
-                float hill = 0.035 + 0.03 * sin(atan2(r.x, r.z) * 3 + 1) + 0.012 * sin(atan2(r.x, r.z) * 11);
-                float3 toSun = _MainLightPosition.xyz, sun = _MainLightColor.rgb * saturate(toSun.y);
-                float3 sky = MarsSkyColor(normalize(float3(r.x, max(r.y, 0.01), r.z)));
-                float3 ambient = MarsSkyColor(float3(0, 1, 0));
-                float3 ground = float3(0.36, 0.15, 0.10) * (sun / PI + ambient * 0.6);
-                if (r.y < -0.02)
-                {
-                    float3 hit = from + r * (max(0.2, from.y - _MarsSuitFeet.y) / -r.y); float2 p = hit.xz - _MarsSuitFeet.xz;
-                    float2 away = normalize(-toSun.xz + 1e-4); float along = dot(p, away), across = abs(dot(p, float2(-away.y, away.x)));
-                    float len = 1.85 * length(toSun.xz) / max(0.08, toSun.y);
-                    float shade = smoothstep(0.42, 0.18, across) * smoothstep(-0.3, 0.05, along) * smoothstep(len + 0.25, len - 0.1, along);
-                    ground = lerp(ground, float3(0.36, 0.15, 0.10) * ambient * 0.5, shade * 0.9);
-                    ground = lerp(sky, ground, exp(length(p) * -0.012));
-                }
-                float3 hills = lerp(ground * 0.75, sky, 0.45);
-                float3 c = lerp(ground, hills, smoothstep(-0.03, 0.0, r.y));
-                return lerp(c, sky, smoothstep(hill, hill + 0.012, r.y));
             }
 
             float3 Reorient(float3 a, float3 b) { a.z += 1; b.xy = -b.xy; return normalize(a * dot(a, b) / a.z - b); }   // lays one normal map over another
@@ -166,7 +145,7 @@ Shader "Mars/Suit"
                 {
                     float3 nv = ng; float smudge = saturate(wear.r * 0.6 + stain.r * 0.5 - 0.35);
                     float3 r = reflect(-view, nv);
-                    float3 mirror = lerp(GlossyEnvironmentReflection(r, i.world, 0.12, 1.0, d.normalizedScreenSpaceUV), Surroundings(i.world, r), outside);
+                    float3 mirror = lerp(GlossyEnvironmentReflection(r, i.world, 0.12, 1.0, d.normalizedScreenSpaceUV), MarsSurroundings(i.world, r, _MarsSuitFeet.xyz, 0.42, 1.85), outside);
                     Light light = GetMainLight(d.shadowCoord);
                     float rs = saturate(dot(r, light.direction));
                     mirror += light.color * light.shadowAttenuation * (pow(rs, 2600) * 40 + pow(rs, 160) * (0.5 + 2.2 * smudge) + pow(rs, 14) * 0.10 * smudge);

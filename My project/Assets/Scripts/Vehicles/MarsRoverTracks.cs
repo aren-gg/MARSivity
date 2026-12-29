@@ -75,14 +75,15 @@ namespace MarsSurvival.Vehicles
         {
             if (wheels == null) return;
             Motion();
-            if (velocity.sqrMagnitude < 0.01f && Indoors(rover.position)) Dirt = Mathf.MoveTowards(Dirt, 0.05f, Time.deltaTime / CleanAfter);
+            if (velocity.sqrMagnitude < 0.01f && OnDeck(rover.position)) Dirt = Mathf.MoveTowards(Dirt, 0.05f, Time.deltaTime / CleanAfter);
             else Dirt = Mathf.Min(1f, Dirt + velocity.magnitude * Time.deltaTime / DirtyAfter);
             Shader.SetGlobalVector("_MarsRover", new Vector4(rover.position.x, rover.position.y, rover.position.z, Dirt));
+            Shader.SetGlobalVector("_MarsRoverAhead", rover.forward);
             material.SetFloat("_Now", Time.time);
             bool changed = false;
             for (int w = 0; w < wheels.Length; w++)
             {
-                if (!OnGround(wheels[w], out Vector3 point, out Vector3 normal) || Indoors(point)) { last[w] = null; before[w] = -1; continue; }
+                if (!OnGround(wheels[w], out Vector3 point, out Vector3 normal) || OnDeck(point)) { last[w] = null; before[w] = -1; continue; }
                 if (last[w] == null) { last[w] = point; continue; }
                 Vector3 from = last[w].Value;
                 if ((point - from).sqrMagnitude < Step * Step) continue;
@@ -120,7 +121,7 @@ namespace MarsSurvival.Vehicles
         }
 
         /// <summary>On the hangar's deck (or its door sill), where tyres leave no marks.</summary>
-        private bool Indoors(Vector3 point)
+        public bool OnDeck(Vector3 point)
         {
             if (outpost == null) outpost = FindObjectOfType<MarsSurvival.Base.MarsOutpost>();
             if (outpost == null) return false;

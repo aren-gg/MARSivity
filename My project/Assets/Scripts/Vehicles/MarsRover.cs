@@ -80,8 +80,7 @@ namespace MarsSurvival.Vehicles
         public string Message { get { return Time.time < noticeUntil ? notice : ""; } }
         public bool IsReady { get { return placed; } }
 
-        private const float S = MarsRoverModel.Scale;
-        private const float BodyHalfWidth = 1.45f * S, BodyHalfLength = 3.05f * S;
+        private const float BodyHalfWidth = 1.45f, BodyHalfLength = 3.05f;
 
         private MarsRoverModel.Parts parts;
         private readonly List<Object> owned = new List<Object>();
@@ -94,7 +93,8 @@ namespace MarsSurvival.Vehicles
         private float heading;          // degrees
         private float steer;            // degrees, current front-wheel angle
         private float pitch, roll;      // degrees, smoothed
-        private float spin;             // degrees
+        private readonly float[] spin = new float[2];   // degrees, front and rear pair
+        private MarsRoverTracks tracks;
         private readonly float[] wheelGround = new float[4];
         private readonly float[] nextGround = new float[4];
         private float cameraYaw, cameraPitch = 16f, baseFieldOfView = 70f, boomLength = -1f;
@@ -117,38 +117,21 @@ namespace MarsSurvival.Vehicles
             if (terrain == null) terrain = FindObjectOfType<MarsTerrain>();
             BatteryKwh = batteryCapacityKwh;
 
-            Material[] materials = OutpostMaterials.Create();
-            owned.AddRange(materials);
-            parts = MarsRoverModel.Build(transform, materials, owned);
-            // Its own copies of the shared materials, which take the dirt it drives through.
-            var coats = new Dictionary<Material, Material>();
-            foreach (Renderer r in parts.model.GetComponentsInChildren<Renderer>(true))
-            {
-                Material[] slots = r.sharedMaterials;
-                for (int i = 0; i < slots.Length; i++)
-                {
-                    if (slots[i] == null) continue;
-                    if (!coats.TryGetValue(slots[i], out Material coat))
-                    {
-                        coat = MarsPalette.Weathered(new Material(slots[i]), 0.25f, 0.3f, 0.3f);
-                        if (coat.HasProperty("_Parallax")) coat.SetFloat("_Parallax", 1f);
-                        coats[slots[i]] = coat;
-                        owned.Add(coat);
-                    }
-                    slots[i] = coat;
-                }
-                r.sharedMaterials = slots;
-            }
-            gameObject.AddComponent<MarsRoverTracks>().Init(parts.wheelPivots);
+            parts = MarsRoverModel.Build(transform, owned);
+            tracks = gameObject.AddComponent<MarsRoverTracks>();
+            tracks.Init(parts.wheelPivots);
 
-            BoxCollider box = gameObject.AddComponent<BoxCollider>();
-            box.center = new Vector3(0f, 1.35f * S, 0f);
-            box.size = new Vector3(BodyHalfWidth * 2f, 1.9f * S, BodyHalfLength * 2f);
+            // What you bump into: the cabin, the frame with its decks, and the wheels.
+            Solid(new Vector3(0f, 1.70f, 0.27f), new Vector3(2.26f, 1.40f, 4.75f));
+            Solid(new Vector3(0f, 0.78f, 0f), new Vector3(1.9f, 0.40f, 6.2f));
+            Solid(new Vector3(0f, 1.65f, -2.45f), new Vector3(1.9f, 1.7f, 0.6f));   // the suits on the back
+            for (int end = -1; end <= 1; end += 2) Solid(new Vector3(0f, 0.70f, end * MarsRoverModel.WheelBase * 0.5f), new Vector3(3.42f, 1.30f, 1.30f));
 
             headlights = parts.headlightAnchor.gameObject.AddComponent<Light>();
             headlights.type = LightType.Spot;
-            headlights.spotAngle = 58f;
-            headlights.innerSpotAngle = 12f;
+            headlights.spotAngle = 62f;
+            headlights.innerSpotAngle = 20f;
+            headlights.cookie = BeamPattern();
             headlights.range = 90f;
             headlights.intensity = 480f;
             headlights.color = new Color(1f, 0.95f, 0.85f);
@@ -156,11 +139,40 @@ namespace MarsSurvival.Vehicles
             headlights.enabled = false;
             var beams = headlights.gameObject.AddComponent<MarsWeather.LightHaze>();
             beams.reach = 45f;
-            beams.strength = 0.3f;
-            beams.lamps = new[] { new Vector3(-0.5f, -1.4f, 0f), new Vector3(0.5f, -1.4f, 0f) };   // the two slits on the nose
+            beams.strength = 0.2f;
+            beams.lamps = new[] { new Vector3(-0.6f, -1.49f, 0f), new Vector3(0.6f, -1.49f, 0f) };   // the two pairs under the nose
             // The light itself shines from above the nose: from the height of the lamps it only grazes the ground ahead.
-            parts.headlightAnchor.localPosition += Vector3.up * 1.25f;
             parts.headlightAnchor.localRotation = Quaternion.Euler(5f, 0f, 0f);
+        }
+
+        private void Solid(Vector3 center, Vector3 size)
+        {
+            BoxCollider box = gameObject.AddComponent<BoxCollider>();
+            box.center = center; box.size = size;
+        }
+
+        /// <summary>The headlights' pattern on the ground: two overlapping pools with a soft cut-off along the top.</summary>
+        private Texture2D BeamPattern()
+        {
+            const int n = 128;
+            var picture = new Texture2D(n, n, TextureFormat.RGBA32, true, true) { name = "Rover beam", wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f) / n * 2f - 1f, v = (y + 0.5f) / n * 2f - 1f, sum = 0f;
+                    for (int s = -1; s <= 1; s += 2)
+                    {
+                        float a = u - s * 0.20f, d = Mathf.Sqrt(a * a * 1.1f + (v + 0.05f) * (v + 0.05f) * 2.6f);
+                        sum += Mathf.Exp(-d * d * 5f) * (0.90f + 0.10f * Mathf.Cos(d * 42f)) + 0.22f * Mathf.Exp(-d * d * 1.6f);   // faint rings from the reflector
+                    }
+                    float cut = Mathf.SmoothStep(1f, 0.30f, Mathf.InverseLerp(0.12f, 0.34f, v)), rim = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(0.80f, 0.98f, Mathf.Sqrt(u * u + v * v)));
+                    byte l = (byte)(255f * Mathf.Clamp01(sum * 0.8f) * cut * rim);
+                    pixels[y * n + x] = new Color32(l, l, l, l);
+                }
+            picture.SetPixels32(pixels); picture.Apply(true, true);
+            owned.Add(picture);
+            return picture;
         }
 
         private float Units { get { return terrain != null && terrain.config != null ? terrain.config.ToUnits(1f) : 1f; } }
@@ -262,7 +274,7 @@ namespace MarsSurvival.Vehicles
             if (cycle == null) cycle = FindObjectOfType<MarsDayNightCycle>();
 
             float throttle = 0f, steerInput = 0f;
-            bool handbrakeHeld = false, boardPressed = false;
+            bool handbrakeHeld = false, boardPressed = false, crabHeld = false;
 #if ENABLE_LEGACY_INPUT_MANAGER
             boardPressed = Input.GetKeyDown(KeyCode.E);
             if (driven)
@@ -272,6 +284,7 @@ namespace MarsSurvival.Vehicles
                 if (Input.GetKey(KeyCode.D)) steerInput += 1f;
                 if (Input.GetKey(KeyCode.A)) steerInput -= 1f;
                 handbrakeHeld = Input.GetKey(KeyCode.Space);
+                crabHeld = Input.GetKey(KeyCode.C);
                 // The cursor is handled by the astronaut, exactly as on foot: captured with shift
                 // lock (and taken back cleanly after Escape or a menu), free without it, with the
                 // right mouse button turning the view and the pointer staying where it was clicked.
@@ -295,13 +308,14 @@ namespace MarsSurvival.Vehicles
                 else if (playerNear) Board();
             }
 
-            Drive(throttle, steerInput, handbrakeHeld, dt);
+            Drive(throttle, steerInput, handbrakeHeld, crabHeld, dt);
             Recharge(dt);
 
             if (headlights != null)
             {
                 headlights.enabled = driven && (cycle == null || cycle.SkyLight < 0.6f);
             }
+            Gear(throttle, handbrakeHeld, dt);
         }
 
         private void Board()
@@ -334,10 +348,11 @@ namespace MarsSurvival.Vehicles
             noticeUntil = Time.time + 2.5f;
         }
 
-        private void Drive(float throttle, float steerInput, bool handbrakeHeld, float dt)
+        private void Drive(float throttle, float steerInput, bool handbrakeHeld, bool crabHeld, float dt)
         {
             float top = maxSpeedKmh / 3.6f, topReverse = reverseSpeedKmh / 3.6f;
             bool powered = BatteryKwh > 0f;
+            speedBefore = speed;
 
             // Longitudinal: motor pull that tails off toward top speed, brakes, rolling drag, slope.
             float change = 0f;
@@ -369,12 +384,17 @@ namespace MarsSurvival.Vehicles
             float fraction = Mathf.Clamp01(Mathf.Abs(speed) / top);
             float steerLimit = Mathf.Lerp(maxSteerDegrees, 15f, Mathf.Sqrt(fraction));
             steer = Mathf.MoveTowards(steer, steerInput * steerLimit, 120f * dt);
-            float turnRate = speed / MarsRoverModel.WheelBase * (Mathf.Tan(steer * Mathf.Deg2Rad) + Mathf.Tan(steer * rearSteer * Mathf.Deg2Rad)); // rad/s, four-wheel steer
+            // Crab: the rear wheels swing round to match the front, and the rover slides off at an angle without turning.
+            crab = Mathf.MoveTowards(crab, crabHeld ? 1f : 0f, 2.5f * dt);
+            float rearAngle = Mathf.Lerp(-steer * rearSteer, steer, crab);
+            float tanFront = Mathf.Tan(steer * Mathf.Deg2Rad), tanRear = Mathf.Tan(rearAngle * Mathf.Deg2Rad);
+            float turnRate = speed / MarsRoverModel.WheelBase * (tanFront - tanRear); // rad/s, four-wheel steer
+            float sideways = steer * crab;
             float gripRate = lateralGrip / Mathf.Max(1.5f, Mathf.Abs(speed));
             turnRate = Mathf.Clamp(turnRate, -gripRate, gripRate);
             float newHeading = heading + turnRate * Mathf.Rad2Deg * dt;
 
-            Vector3 forward = Quaternion.Euler(0f, newHeading, 0f) * Vector3.forward;
+            Vector3 forward = Quaternion.Euler(0f, newHeading + sideways, 0f) * Vector3.forward;
             Vector3 position = transform.position + forward * (speed * dt * Units);
             bool moving = Mathf.Abs(speed) > 0.001f;
 
@@ -417,19 +437,31 @@ namespace MarsSurvival.Vehicles
             transform.SetPositionAndRotation(position,
                 Quaternion.Euler(0f, heading, 0f) * Quaternion.Euler(pitch, 0f, roll));
 
-            // Wheels: spin with distance, steer (rears the other way), follow the ground a little.
-            spin += Mathf.Sign(speed) * travelled / MarsRoverModel.WheelRadius * Mathf.Rad2Deg;
+            // Wheels. Soft ground gives a little under a pulling tyre, so it turns faster than it travels (slip) and digs in
+            // (sinkage); the handbrake locks the rear pair.
+            float pull = driven ? Mathf.Abs(speed - speedBefore) / dt : 0f;
+            bool pulling = driven && throttle != 0f && powered && !handbrakeHeld && speed * throttle >= 0f;
+            slip = Mathf.Lerp(slip, pulling ? Mathf.Clamp01(pull / (gravity * 0.65f)) * 0.30f : 0f, 1f - Mathf.Exp(-6f * dt));
+            float degrees = Mathf.Sign(speed) * travelled / MarsRoverModel.WheelRadius * Mathf.Rad2Deg * (1f + slip);
+            spin[0] += degrees;
+            if (!(handbrakeHeld && driven)) spin[1] += degrees;
+            bool soil = tracks == null || !tracks.OnDeck(position);
+            sink = Mathf.MoveTowards(sink, soil ? 0.014f + 0.05f * slip : 0f, 0.08f * dt);
+            Springs(turnRate, dt);
+            float blur = Mathf.InverseLerp(4f, 11f, Mathf.Abs(speed));
             for (int i = 0; i < 4; i++)
             {
                 Vector3 rest = parts.wheelRest[i];
-                float planeY = transform.TransformPoint(new Vector3(rest.x, 0f, rest.z)).y;
-                rest.y += Mathf.Clamp((ground[i] - planeY) / Units, -0.3f, 0.3f);
-                parts.wheelPivots[i].localPosition = rest / S;
-                parts.wheelPivots[i].localRotation = Quaternion.Euler(0f, i < 2 ? steer : -steer * rearSteer, 0f);
-                parts.wheelSpin[i].localRotation = Quaternion.Euler(spin, 0f, 0f);
+                Vector3 plane = transform.TransformPoint(new Vector3(rest.x, 0f, rest.z));
+                float squeezed = Mathf.Clamp(0.022f * load[i], 0.004f, 0.055f);
+                rest.y += bump[i] - squeezed - sink;
+                parts.wheelPivots[i].localPosition = rest;
+                parts.wheelPivots[i].localRotation = Quaternion.Euler(0f, WheelAngle(rest, tanFront, tanRear, i < 2 ? steer : rearAngle), 0f);
+                parts.wheelSpin[i].localRotation = Quaternion.Euler(spin[i / 2], 0f, 0f);
+                plane += transform.up * (bump[i] - sink) * Units;
+                MarsRoverModel.Tyre(parts, i, plane, squeezed * Units, i >= 2 && handbrakeHeld ? 0f : blur);
             }
-
-            Springs(turnRate, dt);
+            MarsRoverModel.Pose(parts);
 
             // Battery: a fixed amount of energy per kilometre covered.
             float km = travelled / 1000f;
@@ -443,32 +475,90 @@ namespace MarsSurvival.Vehicles
             if (driven && player != null) player.transform.position = transform.position;
         }
 
+        /// <summary>
+        /// Ackermann steering: every wheel points square to the line from the one spot the rover turns about, so the inner
+        /// wheels turn further than the outer ones and none of them scrubs.
+        /// </summary>
+        private static float WheelAngle(Vector3 wheel, float tanFront, float tanRear, float middle)
+        {
+            float spread = tanFront - tanRear;
+            if (Mathf.Abs(spread) < 0.01f) return middle;   // straight on, or crabbing
+            float radius = MarsRoverModel.WheelBase / spread, centre = MarsRoverModel.WheelBase * 0.5f - radius * tanFront;   // metres to the right, metres ahead
+            return Mathf.Atan((wheel.z - centre) / (radius - wheel.x)) * Mathf.Rad2Deg;
+        }
+
         // Pitch, roll (degrees) and heave (metres) of the body on its springs, and how fast each is moving.
         private Vector3 sway, swaySpeed;
-        private float lastSpeed, lastHeight, lastRise, corner;
+        private float lastSpeed, lastHeight, lastRise, corner, slip, sink, crab, speedBefore;
+        private readonly float[] bump = new float[4], lastBump = new float[4], load = { 1f, 1f, 1f, 1f };   // wheel height over the rover's ground plane; share of the weight it carries
 
-        /// <summary>The body squats when it pulls away, dives when it brakes, leans out of turns and floats over bumps.</summary>
+        /// <summary>
+        /// The body is a mass on four coil-overs. Each wheel's bump squeezes its own spring, which lifts that corner; pulling
+        /// away, braking and cornering throw weight onto the springs behind, ahead and outside.
+        /// </summary>
         private void Springs(float turnRate, float dt)
         {
             if (dt <= 0f) return;
+            const float stiffness = 70f, damping = 8f;       // per unit of mass: about 1.3 swings a second, soon damped
             float pull = Mathf.Clamp((speed - lastSpeed) / dt, -14f, 14f), rise = (transform.position.y - lastHeight) / Units / dt;
             corner = Mathf.Clamp(speed * turnRate, -8f, 8f);
             float jolt = Mathf.Clamp((rise - lastRise) / dt, -25f, 25f);
             lastSpeed = speed; lastHeight = transform.position.y; lastRise = rise;
-            Vector3 rest = new Vector3(-pull * 0.32f, 0f, corner * 0.75f);   // where the springs would settle
-            rest.y = -jolt * 0.004f;
-            swaySpeed += ((rest - sway) * 70f - swaySpeed * 8f) * dt;         // about 1.3 swings a second, soon damped
+            Vector3 push = new Vector3(-pull * 0.32f, -jolt * 0.004f, corner * 0.75f) * stiffness;   // weight thrown about
+            float halfBase = MarsRoverModel.WheelBase * 0.5f, halfTrack = MarsRoverModel.Track * 0.5f;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 rest = parts.wheelRest[i];
+                float plane = transform.TransformPoint(new Vector3(rest.x, 0f, rest.z)).y;
+                lastBump[i] = bump[i];
+                bump[i] = Mathf.Clamp((wheelGround[i] - plane) / Units, -0.22f, 0.22f);
+                float z = rest.z, x = rest.x;
+                float bodyHere = sway.y + (x * sway.z - z * sway.x) * Mathf.Deg2Rad, bodySpeed = swaySpeed.y + (x * swaySpeed.z - z * swaySpeed.x) * Mathf.Deg2Rad;
+                float force = (bump[i] - bodyHere) * stiffness + (Mathf.Clamp((bump[i] - lastBump[i]) / dt, -2f, 2f) - bodySpeed) * damping;
+                push.y += force * 0.25f;
+                push.x += -force * z / (4f * halfBase * halfBase) * Mathf.Rad2Deg;
+                push.z += force * x / (4f * halfTrack * halfTrack) * Mathf.Rad2Deg;
+                load[i] = Mathf.Lerp(load[i], Mathf.Clamp(1f + force / gravity, 0f, 2.6f), 1f - Mathf.Exp(-14f * dt));
+            }
+            swaySpeed += push * dt;
             sway += swaySpeed * dt;
             sway = new Vector3(Mathf.Clamp(sway.x, -5f, 5f), Mathf.Clamp(sway.y, -0.10f, 0.10f), Mathf.Clamp(sway.z, -6f, 6f));
-            parts.body.localPosition = Vector3.up * (MarsRoverModel.WheelRadius + sway.y) / S;
+            parts.body.localPosition = Vector3.up * (MarsRoverModel.WheelRadius + sway.y);
             parts.body.localRotation = Quaternion.Euler(sway.x, 0f, sway.z);
+        }
+
+        private float look, brake;
+        private Vector2 bend, bendSpeed;
+
+        /// <summary>Lamps, the driver, the mast that looks where you do, the dish that keeps facing home, and the whip aerials.</summary>
+        private void Gear(float throttle, bool handbrakeHeld, float dt)
+        {
+            if (parts.driver.activeSelf != driven) parts.driver.SetActive(driven);
+            bool on = headlights != null && headlights.enabled, braking = driven && (handbrakeHeld || throttle * speed < -0.1f);
+            brake = Mathf.MoveTowards(brake, braking ? 1f : 0f, 8f * dt);
+            parts.lamps.SetColor("_EmissionColor", new Color(1f, 0.95f, 0.85f) * (on ? 7f : driven ? 1.6f : 0f));
+            parts.tail.SetColor("_EmissionColor", new Color(1f, 0.12f, 0.07f) * (0.15f + (driven ? 0.45f : 0f) + (on ? 0.5f : 0f) + 3f * brake));
+            // The ceiling strips light the cabin after dark: a soft glow on its walls and seats, seen through the glass.
+            bool dark = cycle != null && cycle.SkyLight < 0.6f;
+            parts.cabin.SetColor("_EmissionColor", new Color(1f, 0.84f, 0.62f) * (dark ? 1.4f : 0.8f));
+            Color glow = new Color(1f, 0.72f, 0.45f) * (dark ? 0.11f : 0f);
+            parts.inside.SetColor("_EmissionColor", glow); parts.seats.SetColor("_EmissionColor", glow * 0.4f);
+
+            float wanted = driven ? Mathf.Clamp(Mathf.DeltaAngle(0f, cameraYaw + steer * 0.6f), -110f, 110f) : 38f * Mathf.Sin(Time.time * 0.21f) * Mathf.SmoothStep(0f, 1f, Mathf.PingPong(Time.time * 0.13f, 1f));
+            look = Mathf.MoveTowardsAngle(look, wanted, 70f * dt);
+            parts.mast.localRotation = Quaternion.Euler(0f, look, 0f);
+            parts.dish.rotation = Quaternion.Euler(0f, 145f, 0f);
+            Vector2 shove = new Vector2(-swaySpeed.x, -swaySpeed.z) * 0.9f + new Vector2(-speed * 0.5f, 0f);    // they lag behind the roof and lie back in the wind of driving
+            bendSpeed += ((shove - bend) * 160f - bendSpeed * 5f) * dt;
+            bend = Vector2.ClampMagnitude(bend + bendSpeed * dt, 24f);
+            for (int i = 0; i < parts.whips.Length; i++) parts.whips[i].localRotation = Quaternion.Euler(bend.x, 0f, bend.y * (i == 0 ? 1f : 0.85f));
         }
 
         private bool HitsBuilding(Vector3 position, float headingDegrees)
         {
             float u = Units;
-            Vector3 centre = position + Vector3.up * 1.5f * S * u;
-            Vector3 half = new Vector3(BodyHalfWidth, 0.75f * S, BodyHalfLength) * u;
+            Vector3 centre = position + Vector3.up * 1.5f * u;
+            Vector3 half = new Vector3(BodyHalfWidth, 0.75f, BodyHalfLength) * u;
             int count = Physics.OverlapBoxNonAlloc(centre, half, overlaps, Quaternion.Euler(0f, headingDegrees, 0f),
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < count; i++)
@@ -512,7 +602,7 @@ namespace MarsSurvival.Vehicles
             if (!driven || player == null || player.ViewCamera == null) return;
             Camera cam = player.ViewCamera;
             float u = Units;
-            Vector3 target = transform.position + Vector3.up * 1.7f * S * u;
+            Vector3 target = transform.position + Vector3.up * 1.7f * u;
             // The camera swings round a little after the rover, and leans into its turns.
             followHeading = boomLength < 0f || !MarsTrainer.UI.CameraPrefs.Effects ? heading : Mathf.LerpAngle(followHeading, heading, 1f - Mathf.Exp(-7f * Time.deltaTime));
             MarsSurvival.Interaction.MarsCameraFeel.Lean = -corner * 0.45f;

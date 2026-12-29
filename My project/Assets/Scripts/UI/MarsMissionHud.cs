@@ -186,7 +186,7 @@ namespace MarsSurvival.UI
             rangeValue = Loose(Region(drive, 250, 2, 230, 30), "", UiStyle.Body, paper, TextAlignmentOptions.MidlineRight); UiStyle.Readout(rangeValue);
             driveKeys = NewRect("Rover keys", hud);
             driveKeys.anchorMin = driveKeys.anchorMax = driveKeys.pivot = new Vector2(.5f, 0); driveKeys.anchoredPosition = new Vector2(0, 184); driveKeys.sizeDelta = new Vector2(820, 34);
-            driveHintGroup = Keys(driveKeys, false, "W S", "Drive", "A D", "Steer", "Space", "Brake", "E", "Step out");
+            driveHintGroup = Keys(driveKeys, false, "W S", "Drive", "A D", "Steer", "C", "Crab", "Space", "Brake", "E", "Step out");
 
             // Walking up to the rover: one prompt.
             ridePrompt = NewRect("Rover prompt", hud);
