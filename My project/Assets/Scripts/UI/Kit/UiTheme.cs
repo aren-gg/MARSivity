@@ -4,10 +4,9 @@ namespace MarsTrainer.UI
 {
     /// <summary>
     /// The game's one UI look, shared by every screen and taken from the base's own signage: dark
-    /// glass plates with two opposite corners cut and a hairline edge, and no plate at all where text can stand on
-    /// a soft shade; cyan
-    /// for information and IDs (a cyan label with a cyan underline, as on the signs over the doors);
-    /// amber for guidance, keys and actions; red only for danger. Type rules live in
+    /// plates with round corners and a hairline edge, and no plate at all where text can stand on a soft shade; solid
+    /// amber for the goal, the thing selected and what to press; cyan for information; green for done and red only
+    /// for danger, each always with a word or a shape beside the colour. Type rules live in
     /// <see cref="UiStyle"/>: Chakra Petch throughout, tracked capitals for labels.
     /// </summary>
     public static class UiTheme
@@ -30,8 +29,8 @@ namespace MarsTrainer.UI
 
         /// <summary>Plates are semi-transparent smoky glass.</summary>
         public const float PanelAlpha = 0.84f;
-        /// <summary>Corner cut of panels and slots, in reference pixels.</summary>
-        public const float Cut = 10f;
+        /// <summary>Corner radius of panels and slots, in reference pixels.</summary>
+        public const float Cut = 16f;
 
         public static Color Hex(uint rgb)
         {
@@ -43,13 +42,13 @@ namespace MarsTrainer.UI
         private static Sprite slotFill, slotRing;
 
         /// <summary>
-        /// A nine-sliced slot: top-left and bottom-right corners cut, filled (tint it with the
+        /// A nine-sliced slot with round corners, filled (tint it with the
         /// Image colour) or, with <paramref name="ring"/>, just the hairline outline.
         /// </summary>
         public static Sprite Slot(bool ring)
         {
             if (ring ? slotRing != null : slotFill != null) return ring ? slotRing : slotFill;
-            const int size = 32, cut = 8;
+            const int size = 64, cut = 16;
             Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
             tex.wrapMode = TextureWrapMode.Clamp;
             tex.filterMode = FilterMode.Bilinear;
@@ -58,12 +57,10 @@ namespace MarsTrainer.UI
             {
                 for (int x = 0; x < size; x++)
                 {
-                    // Distance inside the shape (in pixels) from its outline, with the two cut corners.
+                    // Distance inside the shape (in pixels) from its outline.
                     float fx = x + 0.5f, fy = y + 0.5f;
-                    float d = Mathf.Min(Mathf.Min(fx, size - fx), Mathf.Min(fy, size - fy));
-                    float topLeft = (fx + (size - fy) - cut) * 0.7071f;   // cut across the top-left corner
-                    float bottomRight = ((size - fx) + fy - cut) * 0.7071f;
-                    d = Mathf.Min(d, Mathf.Min(topLeft, bottomRight));
+                    Vector2 q = new Vector2(Mathf.Abs(fx - size * 0.5f), Mathf.Abs(fy - size * 0.5f)) - Vector2.one * (size * 0.5f - cut);
+                    float d = cut - Vector2.Max(q, Vector2.zero).magnitude - Mathf.Min(Mathf.Max(q.x, q.y), 0f);
                     float inside = Mathf.Clamp01(d);
                     float a = ring ? inside * (1f - Mathf.Clamp01(d - 1.5f)) : inside;
                     px[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));

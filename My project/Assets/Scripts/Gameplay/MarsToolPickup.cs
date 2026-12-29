@@ -66,7 +66,7 @@ namespace MarsSurvival.Gameplay
             if (missing.Count == 0) return true;
             var parts = new List<string>();
             foreach (string id in missing) parts.Add(MarsBaseTool.NameOf(id) + " (" + MarsBaseTool.WhereIs(id) + ")");
-            reason = "You need: " + string.Join(", ", parts.ToArray()) + ". Look at it on the tool shed and press E to add it to your hotbar.";
+            reason = "You need: " + string.Join(", ", parts.ToArray()) + ". Look at it and press E to pick it up.";
             return false;
         }
 
@@ -124,29 +124,38 @@ namespace MarsSurvival.Gameplay
             else if (Input.GetKeyDown(KeyCode.E) && AimedUse != null) { ReachFor(AimedUse); Use(AimedUse, mission); }
             bool inside = mission.Context.zone != PlayerZone.Outdoors;
             if (Input.GetKeyDown(KeyCode.Q) && state.carriedTools.Count > 0)
-                mission.Notice = inside ? PutBackSelected() : "Put tools back inside the base.";
+                mission.Notice = inside ? PutBackSelected() : "Go inside to put your tools back.";
             if (Input.GetKeyDown(KeyCode.B) && state.carriedTools.Count > 0)
-                mission.Notice = inside ? PutAllBack() : "Put tools back inside the base.";
+                mission.Notice = inside ? PutAllBack() : "Go inside to put your tools back.";
 #endif
         }
 
-        /// <summary>The usable thing nearest the centre of view within reach, and what E does to it.</summary>
+        /// <summary>
+        /// What E would use, and what E does to it: the thing you are looking straight at, or failing that the one
+        /// nearest the centre of view. Within reach either way.
+        /// </summary>
         public MarsTaskTarget FindUse(Transform eye, MissionState state, out string label)
         {
             label = null;
             MarsTaskTarget found = null;
-            float best = aimDegrees;
+            float best = aimDegrees, nearest = useReachMeters;
+            var ray = new Ray(eye.position, eye.forward);
             foreach (MarsTaskTarget t in MarsTaskTarget.Usables)
             {
                 if (t == null) continue;
-                // Aim at the body of the thing (its collider), not its pivot on the floor.
+                // Aim at the body of the thing (its collider), not its pivot on the floor. Big things like the shop
+                // count wherever you look at them, not only near their middle.
                 Collider body = t.GetComponent<Collider>();
+                RaycastHit hit = default;
+                bool straight = body != null && body.Raycast(ray, out hit, nearest);
                 Vector3 to = (body != null ? body.bounds.center : t.transform.position) - eye.position;
-                if (to.magnitude > useReachMeters) continue;
+                if (!straight && (nearest < useReachMeters || to.magnitude > useReachMeters)) continue;
+                float angle = Vector3.Angle(eye.forward, to);
+                if (!straight && angle >= best) continue;
                 string what = UseLabelFor(t, state);
                 if (what == null) continue;
-                float angle = Vector3.Angle(eye.forward, to);
-                if (angle < best) { best = angle; found = t; label = what; }
+                found = t; label = what;
+                if (straight) nearest = hit.distance; else best = angle;
             }
             return found;
         }
@@ -158,12 +167,12 @@ namespace MarsSurvival.Gameplay
                 case MarsTaskTarget.Kind.Food: return "eat a crop";
                 case MarsTaskTarget.Kind.Water: return "drink";
                 case MarsTaskTarget.Kind.Garage: return MarsWorldTasks.Instance != null && MarsWorldTasks.Instance.GarageOpen ? "close the garage door" : "open the garage door";
-                case MarsTaskTarget.Kind.Bunk: return "sleep until 07:00";
+                case MarsTaskTarget.Kind.Bunk: return "sleep until morning";
                 case MarsTaskTarget.Kind.Seat: return UnityEngine.Object.FindObjectOfType<MarsSurvival.Interaction.MarsAstronautPlayer>().IsSeated ? "stand up" : "sit down";
                 case MarsTaskTarget.Kind.Shop: return "open the seed shop";
                 case MarsTaskTarget.Kind.Shed:
                     string bayTool = MarsTool.Order[t.index];
-                    return MarsMissionController.Instance.Tools.Has(bayTool) ? "put the " + MarsBaseTool.NameOf(bayTool) + " back" : null;
+                    return MarsMissionController.Instance.Tools.Has(bayTool) ? "put the " + MarsBaseTool.NameOf(bayTool).ToLowerInvariant() + " back" : null;
                 case MarsTaskTarget.Kind.Plant:
                     var sim = MarsMissionController.Instance.Simulation;
                     PlotState plot = sim.Plot(t.index);
@@ -197,8 +206,9 @@ namespace MarsSurvival.Gameplay
                 case MarsTaskTarget.Kind.Shop: mission.SetShopOpen(true); break;
                 case MarsTaskTarget.Kind.Shed: mission.Notice = mission.Tools.PutBack(MarsTool.Order[t.index]); MarsSfx.Play(MarsSfx.Sound.Select); break;
                 case MarsTaskTarget.Kind.Plant:
+                    int picked = Array.FindIndex(SeedKind.All, k => k.id == mission.Simulation.Plot(t.index).seed);
                     mission.Execute("pick", t.index.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    if (MarsExpedition.Instance != null) MarsExpedition.Instance.Pop("+1 crop", t.transform.position + Vector3.up * 0.5f);
+                    if (MarsExpedition.Instance != null) MarsExpedition.Instance.Pop("+1 " + SeedKind.All[System.Math.Max(0, picked)].name.ToLowerInvariant(), t.transform.position + Vector3.up * 0.5f);
                     MarsSfx.Play(MarsSfx.Sound.Select);
                     break;
             }
@@ -232,14 +242,14 @@ namespace MarsSurvival.Gameplay
         {
             MissionState state = State;
             if (state == null || tool == null || tool.Carried || !IsHandTool(tool.toolId)) return "";
-            if (Has(tool.toolId)) { Hold(tool.toolId); return "The " + tool.DisplayName + " is already in hotbar slot " + MarsTool.KeyOf(tool.toolId) + "."; }
+            if (Has(tool.toolId)) { Hold(tool.toolId); return "You already have the " + tool.DisplayName.ToLowerInvariant() + "."; }
             Vector3 from = tool.Centre;
             tool.SetCarried(true);
             state.carriedTools.Add(tool.key);
             Hold(tool.toolId);
             if (MarsExpedition.Instance != null && MarsExpedition.Instance.Belt != null) MarsExpedition.Instance.Belt.TakenFrom(from);
             MarsSfx.Play(MarsSfx.Sound.Select);
-            return "Picked up the " + tool.DisplayName + " (slot " + MarsTool.KeyOf(tool.toolId) + "). " + UseOf(tool.toolId);
+            return "You got the " + tool.DisplayName.ToLowerInvariant() + "! " + UseOf(tool.toolId);
         }
 
         public string PutAllBack()
@@ -248,7 +258,7 @@ namespace MarsSurvival.Gameplay
             if (state == null) return "";
             state.carriedTools.Clear();
             Sync(state);
-            return "Put your tools back on the shed.";
+            return "You put all your tools back.";
         }
 
         public string PutBackSelected()
@@ -256,7 +266,7 @@ namespace MarsSurvival.Gameplay
             MissionState state = State;
             MarsToolBelt belt = MarsExpedition.Instance == null ? null : MarsExpedition.Instance.Belt;
             if (state == null || belt == null) return "";
-            if (!belt.Equipped) return "Nothing in your hand.";
+            if (!belt.Equipped) return "Your hands are empty.";
             return PutBack(belt.Current.Id);
         }
 
@@ -266,9 +276,9 @@ namespace MarsSurvival.Gameplay
             MissionState state = State;
             if (state == null) return "";
             int removed = state.carriedTools.RemoveAll(key => key.Contains("/" + id + "#"));
-            if (removed == 0) return "You aren't carrying the " + MarsBaseTool.NameOf(id) + ".";
+            if (removed == 0) return "You don't have the " + MarsBaseTool.NameOf(id).ToLowerInvariant() + ".";
             Sync(state);
-            return "Put the " + MarsBaseTool.NameOf(id) + " back on the shed.";
+            return "You put the " + MarsBaseTool.NameOf(id).ToLowerInvariant() + " back.";
         }
 
         /// <summary>Carried hand tool ids in pickup order.</summary>
@@ -297,9 +307,9 @@ namespace MarsSurvival.Gameplay
         {
             switch (id)
             {
-                case "work_lamp": return "Click to switch the light on or off.";
-                case "regolith_shovel": return "Sow seeds in empty plots. R picks the seed.";
-                case "hydro_sprayer": return "Water growing plots; they grow while the soil is moist.";
+                case "work_lamp": return "Click to turn the light on or off.";
+                case "regolith_shovel": return "Use it to plant seeds.";
+                case "hydro_sprayer": return "Use it to water your plants.";
                 default: return "Fixed outpost equipment.";
             }
         }

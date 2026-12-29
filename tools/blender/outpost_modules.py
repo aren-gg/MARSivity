@@ -31,7 +31,8 @@ import bpy, bmesh, math, os
 from mathutils import Vector, Matrix
 
 ROOT = "/Users/andrewhuangjin/Documents/code/nasa"
-EXPORT = ROOT + "/My project/Assets/Resources/OutpostModules"
+EXPORT = os.environ.get("MARS_ASSETS", ROOT + "/My project/Assets") + "/Resources/OutpostModules"      # set MARS_ASSETS to try things out elsewhere
+ONLY = [n for n in os.environ.get("MARS_PIECES", "").split(",") if n]      # e.g. "Hub,Tunnel0": bake and export just these
 PREVIEW = ROOT + "/tools/blender/preview"
 os.makedirs(PREVIEW, exist_ok=True)
 
@@ -124,7 +125,7 @@ def box(name, material, size, loc, rot=(0, 0, 0), bevel=0.0):
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, vec=Vector(size), verts=bm.verts)
     if not bevel and min(size) >= 0.035: bevel = min(0.02, min(size) * 0.22)      # nothing real has a perfectly sharp edge
-    if bevel:
+    if bevel > 0.0005:      # anything finer cannot be seen
         bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=2, affect="EDGES")
     o = mesh_obj(bm, name, [material])
     o.location = loc; o.rotation_euler = rot
@@ -281,33 +282,52 @@ def end_wall(name, material, frame, w, spring, apex, v0, v1, door=None, window=N
     return o
 
 def portal(frame, v, facing, width=1.3, height=2.15, label=None, arrow=""):
-    """Gunmetal chamfered portal frame, amber threshold, hazard jambs, cyan ID sign (inside face)."""
-    f = frame
-    t = 0.12
-    sec = [(-0.09, -t), (0.09, -t), (0.09, t), (-0.09, t)]
-    hw = width / 2 + 0.09
-    ch = 0.28   # chamfered top corners
+    """A door surround: a deep chamfered frame, a lined reveal with a lamp in it, bolts, a grated threshold and a lit sign.
+    `facing` points out of the room: 1 when the room is on the -v side. (The walls behind the round hub's frames curve in.)"""
+    facing = -facing
+    f = frame; hub = width == DOOR_W and current is pieces.get("Hub"); t = 0.12; near = 0.27 if hub else 0.13
+    sec = [(-0.09, -t), (0.09, -t), (0.09, near - 0.02), (0.07, near), (-0.045, near), (-0.09, near - 0.045)]
+    if facing < 0: sec = [(a, -b) for a, b in reversed(sec)]
+    hw = width / 2 + 0.09; ch = 0.28
     pts = [Vector((hw, v, 0)), Vector((hw, v, height - ch + 0.09)), Vector((hw - ch, v, height + 0.09)),
            Vector((-hw + ch, v, height + 0.09)), Vector((-hw, v, height - ch + 0.09)), Vector((-hw, v, 0))]
     path = []
     for i, p in enumerate(pts):
-        a = pts[max(0, i - 1)]; b = pts[min(len(pts) - 1, i + 1)]
-        tng = (b - a).normalized()
-        side = Vector((0, 1, 0)); up = tng.cross(side).normalized()
-        path.append((p, up, side))
+        a = pts[max(0, i - 1)]; b = pts[min(len(pts) - 1, i + 1)]; tng = (b - a).normalized()
+        side = Vector((0, 1, 0)); up = tng.cross(side).normalized(); path.append((p, up, side))
     o = sweep("Portal frame", METAL, f, sec, path)
-    fbox("Threshold", HAZARD, (width, 0.36, 0.02), f, (0, v, 0.01))
-    fbox("Threshold light", AMBER, (width - 0.1, 0.03, 0.012), f, (0, v - 0.16 * facing, 0.022))
-    fbox("Threshold light", AMBER, (width - 0.1, 0.03, 0.012), f, (0, v + 0.16 * facing, 0.022))
+    face = v + facing * near
+    for s_ in (-1, 1):      # bolts, and a slim lamp down each jamb
+        for z in (0.25, 0.75, 1.25, 1.75): fcyl("Portal bolt", BRUSHED, f, 0.013, 0.012, (s_ * (hw + 0.045), face, z), "y", 6)
+        fbox("Portal light", AMBER, (0.014, 0.012, height - 0.85), f, (s_ * (hw - 0.02), face + facing * 0.001, height / 2 - 0.05), bevel=0.003)
+    # The way through the wall is lined, with a slot where the sliding leaves run.
+    deep, door = (1.02, 0.60) if hub else (T_WALL + 0.012, 0.195); inner = width / 2 - 0.012; top = height - 0.012
+    for d0, d1 in ((0.0, door - 0.11), (door + 0.11, deep)):
+        m, d = v - facing * (d0 + d1) / 2, d1 - d0
+        for s_ in (-1, 1):
+            fbox("Reveal lining", GREY, (0.024, d, 0.30), f, (s_ * (inner + 0.012), m, 0.15), bevel=0.003); fbox("Reveal lining", PANEL, (0.024, d, top - 0.31), f, (s_ * (inner + 0.012), m, 0.31 + (top - 0.31) / 2), bevel=0.003)
+            for z in (0.45, 1.25, 2.05):
+                if d > 0.2: fcyl("Reveal bolt", BRUSHED, f, 0.010, 0.006, (s_ * (inner - 0.001), m, z), "x", 8)
+        fbox("Reveal lining", PANEL, (width - 0.024, d, 0.024), f, (0, m, top + 0.012), bevel=0.003)
+    for q in (-1, 1):       # rubber lips either side of the slot
+        for s_ in (-1, 1): fbox("Door lip", PLASTIC, (0.03, 0.014, top), f, (s_ * (inner + 0.010), v - facing * (door + q * 0.103), top / 2), bevel=0.004)
+        fbox("Door lip", PLASTIC, (width - 0.03, 0.014, 0.03), f, (0, v - facing * (door + q * 0.103), top + 0.010), bevel=0.004)
+    fbox("Threshold", METAL, (width, 0.40, 0.012), f, (0, v, 0.004), bevel=0.003)
+    for k in range(-1, 2, 2):
+        n = int(width / 0.16)
+        for q in range(n): slab_quad(f, (-width / 2 + (q + 0.1) * width / n, v + k * 0.165), width / n * 0.5, 0.05, 0.03, 0.0105, HAZARD)
     if label:
-        sv = v - 0.14 * facing
-        body = (arrow + " " + label).strip()
-        plate = max(1.3, 0.115 * len(body) + 0.3)
-        fbox("Sign plate", METAL, (plate, 0.03, 0.3), f, (0, sv, height + 0.42))
-        rot = f.to_euler(); rot.x += math.radians(90); rot.z += math.radians(0 if facing > 0 else 180)
-        s = text((arrow + " " + label).strip(), CYAN, 0.17, f @ Vector((0, sv - 0.02 * facing, height + 0.42)), rot)
-        fbox("Sign underline", CYAN, (plate - 0.2, 0.012, 0.012), f, (0, sv - 0.02 * facing, height + 0.29))
+        sv = v + facing * (near - 0.045); body = (arrow + " " + label).strip(); plate_ = max(1.3, 0.115 * len(body) + 0.3)
+        fbox("Sign plate", METAL, (plate_, 0.07, 0.3), f, (0, sv, height + 0.42), bevel=0.02)
+        ftext(body, CYAN, 0.155, f, (0, sv + facing * 0.036, height + 0.43), (0, facing, 0), fit=plate_ - 0.24)
+        fbox("Sign underline", CYAN, (plate_ - 0.24, 0.004, 0.010), f, (0, sv + facing * 0.036, height + 0.315), bevel=0.001)
+        for s_ in (-1, 1): fcyl("Sign bolt", BRUSHED, f, 0.012, 0.008, (s_ * (plate_ / 2 - 0.045), sv + facing * 0.037, height + 0.42), "y", 8)
     return o
+
+def slab_quad(f, at, w, d, lean, z, material):
+    """One slanted hazard mark lying on the floor."""
+    x, y = at; bm = bmesh.new(); bm.faces.new([bm.verts.new((x + a, y + b, z)) for a, b in ((0, -d / 2), (w, -d / 2), (w + lean, d / 2), (lean, d / 2))])
+    mesh_obj(bm, "Hazard mark", [material]).matrix_world = f
 
 import random
 from mathutils import noise as mnoise
@@ -405,88 +425,19 @@ def bank(frame, w, v0, v1, seed, height=0.75, reach=1.7, side=1):
     if sum(f.normal.z for f in bm.faces) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces)
     o = mesh_obj(bm, "Soil bank", [BANK]); o.matrix_world = frame; return o
 
+INTERIORS = os.environ.get("MARS_ROOMS", ROOT + "/tools/blender/interiors")
+exec(compile(open(INTERIORS + "/kit.py").read(), INTERIORS + "/kit.py", "exec"), globals())
+
+def room(name):
+    """The build function of interiors/<name>.py, run with everything in this file and the kit at hand."""
+    path = INTERIORS + "/%s.py" % name; space = dict(globals()); exec(compile(open(path).read(), path, "exec"), space); return space["build"]
+
 def bays(L):
     """Rib positions along a module, and the clear spans between them."""
     n = max(2, round(L / 1.7)); return [0.12 + (L - 0.24) * r / n for r in range(n + 1)]
 
-def module_interior(frame, w, L, spring, apex, name, ribs=True):
-    """Deck, wall panels, ribs, ceiling lights, ducts, rails."""
-    f = frame; accent = ACCENT[name][1]; planted = name == "Greenhouse"
-    fbox("Deck base", RUBBER, (2 * w, L, 0.04), f, (0, L / 2, -0.045))
-    nv = max(2, round(L / 1.15)); cols = [(-w + 0.32, -0.42), (0.42, w - 0.32)]
-    if w > 4: cols = [(-w + 0.32, -w / 2 - 0.05), (-w / 2 - 0.05, -0.42), (0.42, w / 2 + 0.05), (w / 2 + 0.05, w - 0.32)]
-    for k in range(nv):
-        a, b = L * k / nv, L * (k + 1) / nv
-        for u0, u1 in cols: fbox("Deck plate", DECK, (u1 - u0 - 0.018, b - a - 0.018, 0.03), f, ((u0 + u1) / 2, (a + b) / 2, -0.015), bevel=0.006)
-        fbox("Runner", RUBBER, (0.82, b - a - 0.012, 0.03), f, (0, (a + b) / 2, -0.013), bevel=0.006)
-    for side in (-1, 1):
-        # A grated channel down each side, with a small lamp in every bay.
-        for k in range(int(L / 0.14)): fbox("Grating", METAL, (0.24, 0.03, 0.02), f, (side * (w - 0.17), 0.08 + k * 0.14, -0.012), bevel=0.0001)
-        vs = bays(L)
-        for a, b in zip(vs, vs[1:]):
-            m, d = (a + b) / 2, b - a - 0.2
-            fbox("Guide light", AMBER, (0.03, 0.22, 0.012), f, (side * (w - 0.33), m, 0.004))
-            if not planted:
-                fbox("Kick plate", METAL, (0.05, d, 0.13), f, (side * (w - 0.025), m, 0.075))
-                fbox("Wall panel", PANEL, (0.05, d, 0.92), f, (side * (w - 0.025), m, 0.63), bevel=0.018)
-                fbox("Accent rail", accent, (0.055, d, 0.09), f, (side * (w - 0.027), m, 1.155), bevel=0.014)
-            z0, z1 = (1.25, spring - 0.14) if not planted else (1.05, spring - 0.14)
-            if z1 - z0 > 1.6:       # the garage: two rows
-                zm = z0 + 1.1
-                fbox("Cloth panel", FABRIC, (0.06, d, zm - z0 - 0.05), f, (side * (w - 0.03), m, (z0 + zm) / 2 - 0.01), bevel=0.028); z0 = zm
-            fbox("Cloth panel", FABRIC if not planted else PANEL, (0.06, d, z1 - z0), f, (side * (w - 0.03), m, (z0 + z1) / 2), bevel=0.028)
-        if not planted:
-            for a, b in zip(vs, vs[1:]):
-                if (b - a) > 1 and name != "Airlock": pipe("Grab rail", STEEL, f, [(side * (w - 0.05), a + 0.35, 1.30), (side * (w - 0.10), a + 0.35, 1.30), (side * (w - 0.10), b - 0.35, 1.30), (side * (w - 0.05), b - 0.35, 1.30)], 0.014, 8)
-        # Ledge with a lamp behind it that washes the ceiling.
-        fbox("Cove ledge", PANEL, (0.16, L, 0.09), f, (side * (w - 0.08), L / 2, spring - 0.05), bevel=0.02)
-        fbox("Cove light", WARM, (0.03, L - 0.2, 0.015), f, (side * (w - 0.06), L / 2, spring + 0.003))
-        if apex - spring > 0.9 and not planted:
-            u = w * 0.52; z = arch_height(w, spring, apex, u) - 0.16; R = 0.13 if name != "Utilities" else 0.24
-            fcyl("Air duct", HULL2, f, R, L - 0.1, (side * u, L / 2, z - R * 0.4), "y", 20)
-            for v in vs: fring("Duct collar", METAL, f, R + 0.005, 0.022, (side * u, v, z - R * 0.4), "y", 20, 6)
-            for a, b in zip(vs[::2], vs[1::2]): fbox("Diffuser", METAL, (R * 1.1, 0.4, 0.05), f, (side * u, (a + b) / 2, z - R * 1.4), bevel=0.012)
-            pipe("Cable", RUBBER, f, [(side * (u - R - 0.10), 0.1, z + 0.02), (side * (u - R - 0.10), L - 0.1, z + 0.02)], 0.022, 8)
-            pipe("Cable", accent, f, [(side * (u - R - 0.16), 0.1, z + 0.03), (side * (u - R - 0.16), L - 0.1, z + 0.03)], 0.016, 8)
-    vs = bays(L)
-    if not planted:
-        # Panelled ceiling between the ribs.
-        for a, b in zip(vs, vs[1:]):
-            for s0, s1 in ((0.30, 0.47), (0.53, 0.70)): skin("Ceiling panel", PANEL, f, w, spring, apex, a + 0.09, b - 0.09, s0, s1, off=-0.0, thick=0.03, inward=True)
-    fbox("Spine", METAL, (0.56, L - 0.2, 0.12), f, (0, L / 2, apex - 0.07))
-    for a, b in zip(vs, vs[1:]): fbox("Spine light", WARM, (0.36, b - a - 0.34, 0.03), f, (0, (a + b) / 2, apex - 0.135), bevel=0.008)
-    if ribs:
-        prof = arch(w - 0.01, spring, apex - 0.01, steps=30)
-        for vv in vs:
-            pts = [Vector((w - 0.01, vv, 0.0)), Vector((w - 0.01, vv, spring))] + [Vector((u, vv, z)) for u, z in prof[1:-1]] + [Vector((-w + 0.01, vv, spring)), Vector((-w + 0.01, vv, 0.0))]
-            path = []
-            for i, p in enumerate(pts):
-                a = pts[max(0, i - 1)]; b = pts[min(len(pts) - 1, i + 1)]
-                tng = (b - a).normalized(); side = Vector((0, 1, 0)); inward = side.cross(tng).normalized(); path.append((p, side, inward))
-            sweep("Rib", METAL, f, [(-0.075, 0.0), (0.075, 0.0), (0.05, 0.085), (-0.05, 0.085)], path)
-
 def arch_height(w, spring, apex, u, n=2.4):
     return spring + (apex - spring) * max(0.0, 1 - abs(u / w) ** n) ** (1 / n)
-
-def end_dressing(f, w, L, spring, apex, name, labels):
-    """Inside faces of the end walls: a colour band following the arch, the module's number, a red box or two."""
-    accent, number = ACCENT[name][1], ACCENT[name][2]
-    for which, v, facing in ((0, 0.0, 1), (1, L, -1)):
-        wide = GARAGE_DOOR[0] if name == "Utilities" and which == 1 else DOOR_W
-        if w - wide / 2 < 1.1: continue
-        for u0, u1 in ((wide / 2 + 0.3, w - 0.12), (-w + 0.12, -wide / 2 - 0.3)):
-            if labels[which] is None and name == "Greenhouse": continue
-            m, d = (u0 + u1) / 2, u1 - u0
-            fbox("Wall panel", PANEL, (d, 0.05, 0.92), f, (m, v + facing * 0.025, 0.63), bevel=0.018)
-            fbox("Kick plate", METAL, (d, 0.05, 0.13), f, (m, v + facing * 0.025, 0.075))
-            fbox("Accent rail", accent, (d, 0.055, 0.09), f, (m, v + facing * 0.027, 1.155), bevel=0.014)
-            z1 = spring + 0.05
-            fbox("Cloth panel", FABRIC, (d, 0.06, z1 - 1.3), f, (m, v + facing * 0.03, (1.25 + z1) / 2), bevel=0.028)
-        if labels[which] is None: continue
-        ftext(number, accent, 0.9 if w > 3 else 0.6, f, (wide / 2 + 0.3 + (w - wide / 2 - 0.4) / 2, v + facing * 0.065, 1.78), (0, facing, 0), fit=w - wide / 2 - 0.7)
-        u = -(wide / 2 + 0.55)
-        fbox("Fire box", RED, (0.26, 0.12, 0.4), f, (u, v + facing * 0.12, 1.62), bevel=0.025)
-        fbox("Door panel", METAL, (0.2, 0.05, 0.3), f, (u - 0.42, v + facing * 0.08, 1.5), bevel=0.015); fbox("Door screen", SCREEN, (0.14, 0.02, 0.12), f, (u - 0.42, v + facing * 0.11, 1.56), bevel=0.004)
 
 def porthole(f, side, u, v, z, R=0.36):
     x = side * u
@@ -619,37 +570,6 @@ def porch(f, w, L):
     fbox("Boot grate", METAL, (1.9, 0.9, 0.03), f, (0, v + 0.65, 0.016))
     for k in range(8): fbox("Grating", RUBBER, (1.8, 0.03, 0.012), f, (0, v + 0.28 + k * 0.105, 0.036), bevel=0.0001)
 
-def garage_kit(f, w, L):
-    """An overhead crane, a workbench, tyres and drums along the walls."""
-    for side in (-1, 1):
-        fbox("Crane rail", I_ORANGE, (0.14, L - 0.8, 0.2), f, (side * (w - 0.42), L / 2, 3.72), bevel=0.02)
-        for v in bays(L)[1:-1]: fbox("Rail bracket", METAL, (0.42, 0.1, 0.14), f, (side * (w - 0.22), v, 3.55))
-    cv = L * 0.80      # by the big door, out of the way of the driving camera
-    fbox("Crane bridge", I_ORANGE, (2 * w - 0.9, 0.24, 0.32), f, (0, cv, 3.96), bevel=0.03)
-    for side in (-1, 1): fbox("Crane carriage", METAL, (0.3, 0.7, 0.26), f, (side * (w - 0.45), cv, 3.92), bevel=0.03)
-    fbox("Crane trolley", METAL, (0.5, 0.44, 0.3), f, (1.6, cv, 3.72), bevel=0.04); pipe("Crane cable", RUBBER, f, [(1.6, cv, 3.6), (1.6, cv, 3.40)], 0.012, 6); fring("Crane hook", OCHRE, f, 0.09, 0.022, (1.6, cv, 3.31), "y", 18, 8)
-    ftext("2 T", PANEL, 0.24, f, (-1.6, cv + 0.125, 3.96), (0, 1, 0)); 
-    u = -w + 0.42; v0 = L * 0.3     # under the tool wall
-    fbox("Bench top", WOOD, (0.72, 3.0, 0.07), f, (u, v0, 0.9), bevel=0.015); fbox("Bench body", PANEL, (0.62, 1.1, 0.8), f, (u, v0 - 0.9, 0.45), bevel=0.02)
-    for k in range(3): fbox("Bench drawer", I_ORANGE, (0.03, 0.98, 0.2), f, (u + 0.32, v0 - 0.9, 0.22 + k * 0.24), bevel=0.01); fbox("Drawer pull", STEEL, (0.03, 0.3, 0.025), f, (u + 0.345, v0 - 0.9, 0.25 + k * 0.24), bevel=0.006)
-    for q in (0.3, 1.4): fbox("Bench leg", METAL, (0.6, 0.07, 0.86), f, (u, v0 + q, 0.43))
-    fbox("Bench shelf", METAL, (0.56, 1.1, 0.04), f, (u, v0 + 0.85, 0.3)); fbox("Vice", METAL, (0.2, 0.16, 0.18), f, (u + 0.2, v0 + 1.2, 1.02), bevel=0.02); fbox("Parts bin", I_ORANGE, (0.3, 0.42, 0.18), f, (u - 0.1, v0 + 0.5, 1.02), bevel=0.02); fbox("Parts bin", I_TEAL, (0.3, 0.42, 0.18), f, (u, v0 + 0.75, 0.41), bevel=0.02)
-    fbox("Bench lamp", WARM, (0.10, 2.2, 0.03), f, (-w + 0.22, v0, 2.36), bevel=0.008); fbox("Bench lamp hood", METAL, (0.22, 2.3, 0.05), f, (-w + 0.2, v0, 2.40))
-    v1 = L * 0.62                  # spare tyres on a rack, two drums, a stack of cases
-    for k in range(3):
-        fcyl("Spare tyre", RUBBER, f, 0.50, 0.34, (-w + 0.62, v1 + k * 0.42, 0.55), "y", 28, None, 0.07); fcyl("Spare hub", STEEL, f, 0.24, 0.36, (-w + 0.62, v1 + k * 0.42, 0.55), "y", 18, None, 0.02)
-    pipe("Tyre rack", OCHRE, f, [(-w + 0.18, v1 - 0.3, 0.06), (-w + 1.12, v1 - 0.3, 0.06), (-w + 1.12, v1 + 1.15, 0.06), (-w + 0.18, v1 + 1.15, 0.06)], 0.035)
-    for k, m in enumerate((I_TEAL, I_ORANGE)):
-        c = (w - 0.55, L * 0.80 + k * 0.72, 0.45); fcyl("Drum", m, f, 0.29, 0.9, c, "z", 24, None, 0.02)
-        for z in (0.17, 0.45, 0.73): fring("Drum rib", m, f, 0.292, 0.014, (c[0], c[1], z), "z", 24, 6)
-    for k, (z, m, d) in enumerate(((0.22, PANEL, 0), (0.62, I_OCHRE, 0.05))): fbox("Case", m, (0.6, 0.9, 0.38), f, (w - 0.5, L * 0.12 + d, z), bevel=0.035); fbox("Case strap", RUBBER, (0.62, 0.06, 0.4), f, (w - 0.5, L * 0.12 + d + 0.2, z), bevel=0.01)
-
-def airlock_kit(f, w, L):
-    for side in (-1, 1):       # lockers with a bench: the wall panels keep the grilles clear
-        for z in (1.75,): fbox("Locker", PANEL, (0.22, 1.5, 0.75), f, (side * (w - 0.15), L / 2, z), bevel=0.025); fbox("Locker line", I_OCHRE, (0.225, 1.4, 0.05), f, (side * (w - 0.153), L / 2, z - 0.28), bevel=0.01)
-        for q in (-0.35, 0.35): fbox("Locker pull", STEEL, (0.03, 0.03, 0.2), f, (side * (w - 0.275), L / 2 + q, 1.72), bevel=0.008)
-        for v in (0.55, L - 0.55): fcyl("Air nozzle", STEEL, f, 0.05, 0.14, (side * (w - 0.1), v, 2.0), "x", 14, 0.035)
-
 def frame_for(rect, along_x):
     """Local frame whose v runs along the vault axis. Returns (frame, w, L)."""
     x0, z0, x1, z1 = rect
@@ -670,40 +590,6 @@ MODULES = {
     "Greenhouse": ((-3.5, -18, 3.5, -7), False, (None, "COMMAND-01"), "GREENHOUSE-04"),
     "Airlock":    ((-1.7, 13.25, 1.7, 16.75), False, ("COMMAND-01", "EXIT"), "AIRLOCK-05"),
 }
-
-# Garden grid: must match the plot spots in MarsWorldTasks.Build (2 beds x 2 columns x 6 rows).
-CELL_X, CELL_Z, BED_TOP = 0.9, 1.3, 0.83
-BED_COLS = ((-2.75, -1.85), (1.85, 2.75))
-ROW_Z = [-15.55 + r * CELL_Z for r in range(6)]
-
-def garden():
-    """Two raised planters, each a gunmetal grid of 12 soil cells (one plot per cell), with a cyan
-    edge light, amber cell markers and a grow-light bar over each bed."""
-    for cols in BED_COLS:
-        x0, x1 = cols[0] - CELL_X / 2, cols[1] + CELL_X / 2
-        z0, z1 = ROW_Z[0] - CELL_Z / 2, ROW_Z[-1] + CELL_Z / 2
-        cx, cz, w, d = (x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0
-        box("Planter", PANEL, (w + 0.12, d + 0.12, BED_TOP - 0.06), (cx, cz, (BED_TOP - 0.06) / 2), bevel=0.03)
-        box("Planter kick", METAL, (w + 0.14, d + 0.14, 0.1), (cx, cz, 0.05))
-        for c in cols:
-            for z in ROW_Z:
-                box("Soil", SOIL, (CELL_X - 0.08, CELL_Z - 0.08, 0.03), (c, z, BED_TOP - 0.03))
-        for k in range(3):     # rails between and around the columns
-            x = x0 + k * CELL_X
-            box("Grid rail", METAL, (0.05, d + 0.05, 0.05), (x, cz, BED_TOP))
-        for k in range(7):     # rails between and around the rows
-            z = z0 + k * CELL_Z
-            box("Grid rail", METAL, (w + 0.05, 0.05, 0.05), (cx, z, BED_TOP))
-        for side in (-1, 1):
-            box("Planter band", I_OLIVE, (0.02, d - 0.1, 0.09), (cx + side * (w / 2 + 0.065), cz, BED_TOP - 0.2))
-        for c in cols:          # amber marker at the aisle end of every cell
-            for z in ROW_Z:
-                box("Cell marker", AMBER, (0.12, 0.02, 0.012), (c, z - CELL_Z / 2 + 0.06, BED_TOP + 0.03))
-        box("Grow bar", METAL, (0.16, d - 0.2, 0.06), (cx, cz, 2.35))
-        box("Grow bar light", WARM, (0.12, d - 0.3, 0.015), (cx, cz, 2.315))
-        for z in (z0 + 0.3, z1 - 0.3):
-            box("Grow bar hanger", STEEL, (0.02, 0.02, 1.2), (cx, z, 2.95))
-
 
 def slab(name, material, frame, quad, v0, v1):
     """A flat prism from a (u, z) outline, between v0 and v1, in a module's frame (hazard stripes)."""
@@ -742,18 +628,6 @@ def hangar(f, w, L):
     for side in (-1, 1):   # amber guide lights out onto the apron
         for k in range(4):
             fbox("Apron light", AMBER, (0.25, 0.08, 0.02), f, (side * (hw - 0.2), vo + depth + 0.6 + k * 1.2, 0.01))
-    # Inside: a parking bay outline and a charging pylon.
-    bay_w, bay_l, bay_v = 4.2, 5.6, L * 0.55
-    for (du, dv, su, sv) in ((0, -bay_l / 2, bay_w, 0.08), (0, bay_l / 2, bay_w, 0.08), (-bay_w / 2, 0, 0.08, bay_l), (bay_w / 2, 0, 0.08, bay_l)):
-        fbox("Bay line", HAZARD, (su, sv, 0.006), f, (du, bay_v + dv, 0.006))
-    for k in range(6):
-        fbox("Bay chevron", HAZARD, (0.5, 0.1, 0.006), f, (0, bay_v - bay_l / 2 + 0.5 + k * 0.3, 0.006), rot=(0, 0, 0))
-    fbox("Charger", PANEL, (0.6, 0.5, 1.7), f, (w - 0.6, bay_v - 1.5, 0.85), bevel=0.04)
-    fbox("Charger screen", CYAN, (0.02, 0.36, 0.3), f, (w - 0.91, bay_v - 1.5, 1.35))
-    fbox("Charger light", AMBER, (0.02, 0.4, 0.03), f, (w - 0.91, bay_v - 1.5, 0.95))
-    fbox("Tool wall", METAL, (0.05, 2.9, 1.2), f, (-w + 0.09, L * 0.3, 1.68))
-    for k in range(6):
-        fbox("Tool wall tool", STEEL if k % 2 else I_ORANGE, (0.05, 0.09 + 0.04 * (k % 2), 0.4 + 0.12 * (k % 3)), f, (-w + 0.15, L * 0.3 - 1.0 + k * 0.4, 1.7))
 
 def build_module(name, rect, along_x, labels, tag):
     piece(name)
@@ -788,9 +662,8 @@ def build_module(name, rect, along_x, labels, tag):
             fbox("Window glass", GLASS, (1.6, 0.04, 1.0), f, (0, vv, 1.5))
             fbox("Window frame", METAL, (1.75, T_WALL + 0.06, 0.08), f, (0, vv, 0.98))
             fbox("Window frame", METAL, (1.75, T_WALL + 0.06, 0.08), f, (0, vv, 2.02))
-    module_interior(f, w, L, spring, apex, name)
+    room({"Utilities": "garage"}.get(name, name.lower()))(f, w, L, spring, apex, labels)
     module_exterior(f, w, L, spring, apex, name, side_label=tag)
-    end_dressing(f, w, L, spring, apex, name, labels)
     end_cladding(f, w, L, spring, apex, name, labels)
     if name == "Greenhouse":
         # The vault above the springline is glass, held by printed arches outside.
@@ -809,18 +682,18 @@ def build_module(name, rect, along_x, labels, tag):
                 tng = (b_ - a_).normalized(); side_ = Vector((0, 1, 0)); out = tng.cross(side_).normalized()
                 path.append((p_, side_, out))
             sweep("Glass arch", HULL, f, [(-0.08, 0.0), (0.08, 0.0), (0.08, 0.14), (-0.08, 0.14)], path)
-        garden()
     if name == "Utilities":
-        hangar(f, w, L); garage_kit(f, w, L)
+        hangar(f, w, L)
     if name == "Airlock":
-        porch(f, w, L); airlock_kit(f, w, L)
+        porch(f, w, L)
     return shell
 
 for name, (rect, along_x, labels, tag) in MODULES.items():
-    build_module(name, rect, along_x, labels, tag)
+    if not ONLY or name in ONLY: build_module(name, rect, along_x, labels, tag)
 
 # ------------------------------------------------------------------ tunnels (manifold, flat floor)
 TW, TS, TA = 1.5, 2.4, 3.0        # half width, springline, apex inside
+
 def tunnel(i, along_x, a, b):
     piece("Tunnel%d" % i)
     lo, hi = min(a, b), max(a, b)
@@ -834,17 +707,7 @@ def tunnel(i, along_x, a, b):
     o, _ = vault("Tunnel tube", PRINT, f, TW, L - 2 * 0.28, TS, TA)
     o.matrix_world = f @ Matrix.Translation((0, 0.28, 0))
     T_WALL = keep
-    fbox("Deck base", RUBBER, (2 * TW, L, 0.04), f, (0, L / 2, -0.04))
-    fbox("Deck plate", DECK, (2 * TW - 0.06, L - 0.02, 0.012), f, (0, L / 2, -0.006))
-    for side in (-1, 1):
-        fbox("Wall panel", PANEL, (0.05, L - 0.62, 0.98), f, (side * (TW - 0.025), L / 2, 0.6), bevel=0.018)
-        fbox("Accent rail", I_ORANGE, (0.055, L - 0.62, 0.09), f, (side * (TW - 0.027), L / 2, 1.155), bevel=0.014)
-        fbox("Cloth panel", FABRIC, (0.06, L - 0.62, 1.0), f, (side * (TW - 0.03), L / 2, 1.76), bevel=0.028)
-        pipe("Grab rail", STEEL, f, [(side * (TW - 0.05), 0.45, 1.3), (side * (TW - 0.11), 0.45, 1.3), (side * (TW - 0.11), L - 0.45, 1.3), (side * (TW - 0.05), L - 0.45, 1.3)], 0.014, 8)
-        for k in range(max(1, int(L / 1.2))): fbox("Guide light", AMBER, (0.03, 0.2, 0.012), f, (side * (TW - 0.16), (k + 0.5) * L / max(1, int(L / 1.2)), 0.004))
-        fbox("Cove light", WARM, (0.03, L - 0.7, 0.02), f, (side * (TW - 0.05), L / 2, TS))
-    nl = max(1, round(L / 1.6))
-    for k in range(nl): fbox("Spine light", WARM, (0.3, L / nl - 0.35, 0.03), f, (0, (k + 0.5) * L / nl, TA - 0.03), bevel=0.008)
+    room("tunnel")(f, TW, L, TS, TA, i)
     # Outside: a flexible sleeve of rubber folds between two bolted collars.
     folds_ = max(4, int(L / 0.26))
     for r in range(folds_ + 1):
@@ -870,7 +733,10 @@ TUNNELS = [  # wall outer face to wall outer face: storage, utilities, greenhous
     (False, -7 + T_, -HUB_R_IN - 0.2), (False, HUB_R_IN + 0.2, 13.25 - T_),
 ]
 for i, (ax, a, b) in enumerate(TUNNELS):
-    tunnel(i, ax, a, b)
+    if not ONLY or "Tunnel%d" % i in ONLY: tunnel(i, ax, a, b)
+
+if "DoorLeaf" in ONLY:      # the sliding doors' leaf, exported in a run of its own (it stands at the origin)
+    piece("DoorLeaf"); room("door_leaf")()
 
 # ------------------------------------------------------------------ hub (MARSHA double shell)
 piece("Hub")
@@ -1031,81 +897,7 @@ pipe("Dish post", METAL, Matrix.Identity(4), [(-0.9, -0.5, H_TOP + 0.2), (-0.9, 
 for q in (60, 240):      # the numeral on the orange panels
     a = math.radians(q + 7.5); R_ = shell_radius(3.6) + 0.13; fr = Matrix.Translation((math.cos(a) * R_, math.sin(a) * R_, 0)) @ Matrix.Rotation(a - math.pi / 2, 4, "Z"); ftext("01", HULL, 0.95, fr, (0, 0.0, 3.6), (0, 1, 0), fit=1.25)
 
-# Hub interior: deck rings, wainscot, radial ribs up the cone, halo light, oculus glow, portals.
-lathe([(0, -0.06), (HUB_R_IN, -0.06), (HUB_R_IN, -0.03), (0, -0.03)], "Hub deck base", RUBBER)
-for r0_, r1_, n_ in ((1.6, 3.2, 12), (3.23, 4.62, 24), (4.65, 5.15, 24)):      # deck plates in rings
-    for k in range(n_):
-        a0, a1 = 2 * math.pi * k / n_ + 0.012 / r0_, 2 * math.pi * (k + 1) / n_ - 0.012 / r0_; st = max(3, 48 // n_); bm = bmesh.new(); g_ = []
-        for z_, e in ((-0.03, 0), (0.0, 0.007)): g_.append([[bm.verts.new((q * math.cos(a), q * math.sin(a), z_)) for q in (r0_ + e, r1_ - e)] for a in [a0 + e / 3 + (a1 - a0 - 2 * e / 3) * i / st for i in range(st + 1)]])
-        lo, hi = g_
-        for i in range(st):
-            bm.faces.new((hi[i][0], hi[i][1], hi[i + 1][1], hi[i + 1][0])); bm.faces.new((lo[i][1], lo[i + 1][1], hi[i + 1][1], hi[i][1])); bm.faces.new((lo[i][0], hi[i][0], hi[i + 1][0], lo[i + 1][0]))
-        bm.faces.new((lo[0][0], lo[0][1], hi[0][1], hi[0][0])); bm.faces.new((lo[st][0], hi[st][0], hi[st][1], lo[st][1]))
-        mesh_obj(bm, "Deck plate", [RUBBER if r1_ > 5 else DECK])
-# The hologram's projector, let into the floor so that you can walk over it: a bevelled rim, a dark well with raised
-# rings, a crown of small lenses and one big lens in the middle.
-lathe([(1.37, -0.03), (1.37, 0.004), (1.385, 0.012), (1.565, 0.012), (1.59, 0.0), (1.59, -0.03)], "Projector rim", METAL)
-lathe([(0.0, -0.018), (1.38, -0.018)], "Projector well", RUBBER)
-for r_ in (0.42, 0.66, 0.90): lathe([(r_, -0.018), (r_ + 0.006, -0.006), (r_ + 0.035, -0.006), (r_ + 0.041, -0.018)], "Projector ring", STEEL)
-lathe([(1.335, -0.018), (1.338, -0.008), (1.352, -0.008), (1.355, -0.018)], "Projector light", CYAN)
-for k in range(24):
-    a = 2 * math.pi * (k + 0.5) / 24
-    cylinder("Lens seat", METAL, 0.062, 0.016, (1.14 * math.cos(a), 1.14 * math.sin(a), -0.010), verts=20)
-    cylinder("Lens", CYAN, 0.026, 0.020, (1.14 * math.cos(a), 1.14 * math.sin(a), -0.008), verts=16)
-lathe([(0.10, -0.018), (0.10, 0.006), (0.115, 0.012), (0.20, 0.012), (0.235, -0.004), (0.25, -0.018)], "Main lens seat", METAL)
-lathe([(0.0, 0.012), (0.05, 0.009), (0.10, 0.0)], "Main lens", CYAN)
-for k in range(8):           # hatch seams and bolts in the rim
-    a = 2 * math.pi * k / 8 + 0.2
-    cylinder("Rim bolt", STEEL, 0.014, 0.006, (1.475 * math.cos(a), 1.475 * math.sin(a), 0.014), verts=10)
-def arc_solid(name, material, section, a0, a1, steps=40):
-    """Closed (r, z) section swept around the axis from angle a0 to a1 (a solid with end caps)."""
-    path = []
-    for i in range(steps + 1):
-        a = a0 + (a1 - a0) * i / steps
-        path.append((Vector((0, 0, 0)), Vector((math.cos(a), math.sin(a), 0)), Vector((0, 0, 1))))
-    return sweep(name, material, Matrix.Identity(4), section, path)
-GAP = math.radians(13)    # half-angle kept clear around each portal (about 1.2 m at the wall)
-for k in range(4):
-    a0, a1 = k * math.pi / 2 + GAP, (k + 1) * math.pi / 2 - GAP
-    arc_solid("Kick plate", METAL, [(HUB_R_IN - 0.06, 0.0), (HUB_R_IN - 0.01, 0.0), (HUB_R_IN - 0.01, 0.12), (HUB_R_IN - 0.06, 0.12)], a0, a1)
-    # A bench round the wall with a cushion and a warm light under it, a planter in the middle, a screen above.
-    b0, b1, mid = a0 + 0.10, a1 - 0.10, (a0 + a1) / 2
-    for c0, c1 in ((b0, mid - 0.13), (mid + 0.13, b1)):
-        arc_solid("Bench", PANEL, [(4.62, 0.10), (5.15, 0.10), (5.15, 0.40), (4.62, 0.40)], c0, c1, 24)
-        arc_solid("Cushion", (I_ORANGE, I_TEAL)[k % 2], [(4.57, 0.405), (4.60, 0.48), (4.66, 0.50), (5.08, 0.50), (5.12, 0.48), (5.12, 0.405)], c0 + 0.012, c1 - 0.012, 24)
-        arc_solid("Back cushion", (I_ORANGE, I_TEAL)[k % 2], [(5.03, 0.56), (5.12, 0.54), (5.14, 0.95), (5.08, 0.98), (5.03, 0.94)], c0 + 0.012, c1 - 0.012, 24)
-        arc_solid("Bench light", WARM, [(4.70, 0.085), (4.74, 0.085), (4.74, 0.10), (4.70, 0.10)], c0 + 0.03, c1 - 0.03, 24)
-    arc_solid("Planter tub", HULL2, [(4.55, 0.0), (5.14, 0.0), (5.14, 0.62), (4.55, 0.62)], mid - 0.115, mid + 0.115, 6)
-    arc_solid("Planter soil", SOIL, [(4.60, 0.60), (5.10, 0.60), (5.10, 0.64), (4.60, 0.64)], mid - 0.105, mid + 0.105, 6)
-    rl = random.Random(k)
-    for q in range(26):       # broad leaves
-        an = rl.uniform(0, 6.28); ln = rl.uniform(0.45, 0.95); base_ = Vector((math.cos(mid) * 4.86, math.sin(mid) * 4.86, 0.63)) + Vector((rl.uniform(-.12, .12), rl.uniform(-.12, .12), 0)); lean = rl.uniform(0.15, 0.75)
-        d_ = Vector((math.cos(an), math.sin(an), 0)); sd = Vector((-d_.y, d_.x, 0)); bm = bmesh.new(); rows = []
-        for i in range(6):
-            t = i / 5; c_ = base_ + d_ * (lean * ln * t * t * 0.8) + Vector((0, 0, ln * (t - 0.28 * t * t))); wd = 0.075 * math.sin(math.pi * (0.12 + 0.86 * t)) 
-            if (c_.xy).length > 5.05: c_.xy = c_.xy.normalized() * 5.05
-            rows.append([bm.verts.new(c_ - sd * wd + Vector((0, 0, 0.012))), bm.verts.new(c_), bm.verts.new(c_ + sd * wd + Vector((0, 0, 0.012)))])
-        for i in range(5):
-            for j in range(2): bm.faces.new((rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]))
-        bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=0.004); mesh_obj(bm, "Leaf", [LEAF])
-    for c0, c1 in ((a0 + 0.02, a0 + (a1 - a0) / 3 - 0.02), (a0 + (a1 - a0) / 3 + 0.02, a1 - (a1 - a0) / 3 - 0.02), (a1 - (a1 - a0) / 3 + 0.02, a1 - 0.02)):
-        arc_solid("Cloth panel", FABRIC, [(HUB_R_IN - 0.06, 1.28), (HUB_R_IN - 0.01, 1.26), (HUB_R_IN - 0.01, 2.80), (HUB_R_IN - 0.06, 2.78)], c0, c1, 10)
-    arc_solid("Accent rail", I_ORANGE, [(HUB_R_IN - 0.075, 1.12), (HUB_R_IN - 0.01, 1.12), (HUB_R_IN - 0.01, 1.22), (HUB_R_IN - 0.075, 1.22)], a0, a1)
-    arc_solid("Screen frame", METAL, [(HUB_R_IN - 0.11, 1.45), (HUB_R_IN - 0.05, 1.45), (HUB_R_IN - 0.05, 2.35), (HUB_R_IN - 0.11, 2.35)], mid - 0.17, mid + 0.17, 10)
-    arc_solid("Screen", SCREEN, [(HUB_R_IN - 0.118, 1.51), (HUB_R_IN - 0.10, 1.51), (HUB_R_IN - 0.10, 2.29), (HUB_R_IN - 0.118, 2.29)], mid - 0.158, mid + 0.158, 10)
-    fr = Matrix.Translation((math.cos(mid) * (HUB_R_IN - 0.125), math.sin(mid) * (HUB_R_IN - 0.125), 0)) @ Matrix.Rotation(mid + math.pi / 2, 4, "Z")
-    ftext(("AIR", "WATER", "POWER", "CREW")[k], CYAN, 0.12, fr, (-0.0, 0, 2.17), (0, 1, 0))
-    for q in range(7): h_ = 0.12 + 0.34 * abs(math.sin(q * 1.7 + k * 2.1)); fbox("Screen bar", CYAN if q != 4 else AMBER, (0.10, 0.008, h_), fr, (-0.54 + q * 0.18, 0, 1.6 + h_ / 2), bevel=0.0001)
-ringmesh("Cove light", WARM, HUB_R_IN - 0.09, 0.02, IN_SPRING)
-lathe([(HUB_R_IN - 0.02, IN_SPRING - 0.06), (HUB_R_IN - 0.2, IN_SPRING - 0.06), (HUB_R_IN - 0.2, IN_SPRING - 0.02), (HUB_R_IN - 0.02, IN_SPRING - 0.02)], "Cove ledge", METAL)
-for k in range(12):
-    a = math.radians(k * 30 + 15)
-    pts = [Vector((math.cos(a) * (inner_radius(z) - 0.02), math.sin(a) * (inner_radius(z) - 0.02), z)) for z in [0.0] + [IN_SPRING + (IN_TOP - 0.2 - IN_SPRING) * i / 24 for i in range(25)]]
-    strip("Hub rib", METAL, Matrix.Identity(4), pts, 0.16, 0.12)
-    for z0_, z1_ in ((3.15, 4.7), (4.8, 6.15)): petal("Dome panel", PANEL, rad(k * 30 - 15 + 1.3), rad(k * 30 + 15 - 1.3), z0_, z1_, 0.0, 0.035, True)
-    petal("Dome band", I_ORANGE, rad(k * 30 - 15 + 1.3), rad(k * 30 + 15 - 1.3), 4.70, 4.80, 0.0, 0.03, True)
-# (No hanging halo ring: the hologram of Mars has the middle of the dome; see HubHologram.cs.)
-cylinder("Oculus glow", WARM, IN_R_TOP - 0.1, 0.04, (0, 0, IN_TOP - 0.02), verts=64)
+room("hub")()
 DIRS = ["GARAGE-03", "AIRLOCK-05 / EXIT", "RESOURCES-02", "GREENHOUSE-04"]   # +x, +y(game +z), -x, -y
 for k in range(4):
     a = k * math.pi / 2
@@ -1144,8 +936,8 @@ print("built", {k: len(v.all_objects) for k, v in pieces.items()})
 
 
 # ------------------------------------------------------------------ export
-# Each piece becomes two meshes: "<piece> solid" (printed shell, end walls, tunnel tube, fins,
-# berms, door frames: Unity gives it a mesh collider) and "<piece> trim" (everything else).
+# Each piece becomes, for each zone(), two meshes: "<piece> <zone> solid" (printed shell, end walls, tunnel tube, fins,
+# berms, door frames: Unity gives it a mesh collider) and "<piece> <zone> trim" (everything else).
 SOLID_KEYS = (" shell", " end", "Tunnel tube", "Buttress", "Regolith berm", "Portal frame", "Oculus glass", "Dome glass", "Hangar jamb", "Hangar header", "Bench", "Planter tub", "Drum", "Spare tyre", "Case", "Bench top", "Bench body", "Ramp rail")
 
 BIG = {"Shell Printed", "Int Printed", "Int Panel", "Int Fabric", "Int Deck", "Int Rubber", "Shell Hull", "Shell Hull Grey"}
@@ -1196,17 +988,52 @@ def scene_bvh():
             b = len(vs); m = o.matrix_world; vs.extend(m @ v.co for v in o.data.vertices); ps.extend(tuple(b + i for i in p.vertices) for p in o.data.polygons)
     return BVHTree.FromPolygons(vs, ps)
 
+ZONED = ("Hub", "Storage", "Utilities", "Greenhouse", "Tunnel3")
+def zone(name, pts):
+    """Which part of its room a mesh belongs to ("" = spans several). The game lights each mesh with at most 8 lamps, so a
+    whole room in one mesh makes lamps swap in and out as you turn; parts of about 5 m are each reached by few."""
+    if name not in ZONED: return ""
+    lo = [min(v[i] for v in pts) for i in range(3)]; hi = [max(v[i] for v in pts) for i in range(3)]
+    if max(hi[0] - lo[0], hi[1] - lo[1]) > 5.5: return ""
+    x, y, z = ((a + b) / 2 for a, b in zip(lo, hi))
+    if name == "Hub": return "high" if z > 3.3 else "NE" if x > 0 and y > 0 else "NW" if y > 0 else "SW" if x < 0 else "SE"
+    along, across = (y, x) if name in ("Greenhouse", "Tunnel3") else (x, y)
+    return "%s%d" % ("" if name == "Tunnel3" else "L" if across < 0 else "R", int(abs(along) // 4.5))
+
+def split_islands(name, o):
+    """Small parts gathered into one long mesh are shared out by zone again. Returns [(zone, object)]."""
+    m = o.matrix_world; whole = zone(name, [m @ Vector(c) for c in o.bound_box])
+    if name not in ZONED or whole or len(o.data.polygons) < 40: return [(whole, o)]
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); seen = set(); where = {}
+    for f in bm.faces:
+        if f.index in seen: continue
+        seen.add(f.index); island = [f]; todo = [f]
+        while todo:
+            for v in todo.pop().verts:
+                for g in v.link_faces:
+                    if g.index not in seen: seen.add(g.index); island.append(g); todo.append(g)
+        z = zone(name, [m @ v.co for g in island for v in g.verts])
+        for g in island: where[g.index] = z
+    bm.free(); zones = sorted(set(where.values())); out = []
+    if len(zones) == 1: return [(zones[0], o)]
+    for z in zones:
+        c = o.copy(); c.data = o.data.copy(); o.users_collection[0].objects.link(c); bm = bmesh.new(); bm.from_mesh(c.data)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if where[f.index] != z], context="FACES"); bm.to_mesh(c.data); bm.free(); out.append((z, c))
+    bpy.data.objects.remove(o); return out
+
 def export_all():
     global SCENE_BVH
     bpy.context.view_layer.update(); SCENE_BVH = scene_bvh()
     rl = random.Random(2); rays = [Vector((rl.gauss(0, 1), rl.gauss(0, 1), rl.gauss(0, 1))).normalized() for _ in range(18)]
     os.makedirs(EXPORT, exist_ok=True)
     for name, coll in pieces.items():
-        if name.startswith("Preview"):
+        if name.startswith("Preview") or (ONLY and name not in ONLY):
             continue
         objs = [o for o in coll.all_objects if o.type == "MESH"]
-        groups = {"solid": [o for o in objs if any(k in o.name for k in SOLID_KEYS)]}
-        groups["trim"] = [o for o in objs if o not in groups["solid"]]
+        groups = {}
+        for o in objs:
+            kind = "solid" if any(k in o.name for k in SOLID_KEYS) else "trim"
+            for z, part in split_islands(name, o): groups.setdefault((z, kind), []).append(part)
         joined = []
         for kind, members in groups.items():
             if not members:
@@ -1217,7 +1044,7 @@ def export_all():
             bpy.context.view_layer.objects.active = members[0]
             bpy.ops.object.join()
             o = bpy.context.view_layer.objects.active
-            o.name = o.data.name = name + " " + kind
+            o.name = o.data.name = " ".join(filter(None, (name, kind[0], kind[1])))
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
             finish(o, rays); print(o.name, len(o.data.vertices), len(o.data.polygons)); joined.append(o)
         bpy.ops.object.select_all(action="DESELECT")

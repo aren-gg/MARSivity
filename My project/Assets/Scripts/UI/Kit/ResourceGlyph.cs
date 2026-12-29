@@ -80,6 +80,7 @@ namespace MarsTrainer.UI
                         Line(d * .32f, d * .92f, .62f, face);
                     }
                     Circle(Vector2.zero, .2f, face); break;
+                case ResourceSymbol.Coin: Circle(Vector2.zero, 1f, face); Circle(Vector2.zero, .76f, Color.Lerp(face, Color.black, .28f)); Circle(Vector2.zero, .62f, face); break;
                 default: Polygon(Cross, face); break;
             }
         }
@@ -108,14 +109,15 @@ namespace MarsTrainer.UI
         private static float Angle(Vector2 v) { float a = Mathf.Atan2(v.y, v.x); return a < 0 ? a + Mathf.PI * 2 : a; }
         private static Vector2 Polar(float a) => new Vector2(Mathf.Cos(a), Mathf.Sin(a));
 
+        private const int Segments = 28;
         private void Circle(Vector2 offset, float size, Color tint)
         {
             int first=mesh.currentVertCount; Add(offset,tint);
-            for(int i=0;i<GameConstants.UiBadgeSegments;i++)
+            for(int i=0;i<Segments;i++)
             {
-                float a=i*Mathf.PI*2/GameConstants.UiBadgeSegments;
+                float a=i*Mathf.PI*2/Segments;
                 Add(offset+new Vector2(Mathf.Cos(a),Mathf.Sin(a))*size,tint);
-                mesh.AddTriangle(first,first+i+1,first+(i+1)%GameConstants.UiBadgeSegments+1);
+                mesh.AddTriangle(first,first+i+1,first+(i+1)%Segments+1);
             }
         }
         private void Polygon(Vector2[] points, Color tint)

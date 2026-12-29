@@ -4,7 +4,7 @@ using UnityEngine.UI;
 namespace MarsTrainer.UI
 {
     /// <summary>
-    /// The shared panel shape (see <see cref="UiTheme"/>): one quad whose shape, two cut corners, hairline and
+    /// The shared panel shape (see <see cref="UiTheme"/>): one quad whose shape, round corners, hairline and
     /// light are drawn by the "Mars/UI Plate" shader, so it is sharp at any size and never needs a picture.
     /// </summary>
     public sealed class FacetedImage : Image
@@ -37,7 +37,7 @@ namespace MarsTrainer.UI
             Shader shader = Resources.Load<Shader>("Shaders/UiPlate");
             if (shader == null) return null;
             Material m = new Material(shader) { name = "UI Plate " + look, hideFlags = HideFlags.DontSave };
-            m.SetFloat("_Cut", look == Look.Glass ? 18f : UiTheme.Cut);
+            m.SetFloat("_Cut", look == Look.Glass ? 28f : UiTheme.Cut);
             m.SetFloat("_Glass", look == Look.Glass ? 1f : 0f);
             m.SetFloat("_Shade", look == Look.Shade ? 1f : 0f);
             return materials[i] = m;

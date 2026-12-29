@@ -20,7 +20,7 @@ namespace MarsSurvival.UI
     {
         private const int WaypointCount = 4;
         private const int PopupCount = 6;
-        private const float SlotSize = 68f;
+        private const float SlotSize = 72f;
         private const float SlotGap = 10f;
 
         private MarsExpedition expedition;
@@ -28,7 +28,10 @@ namespace MarsSurvival.UI
         private TMP_FontAsset font;
         private Sprite round, circle, disc;
 
-        private Canvas canvas;
+        private Canvas canvas, markers;
+        private CanvasScaler markerScaler;
+        private Sprite arrow;
+        private readonly List<RectTransform> waypointArrows = new List<RectTransform>();
         private RectTransform canvasRect;
         private Image crosshair, crosshairRing, progressRing;
         private RectTransform promptRect, tag, tagLine;
@@ -53,6 +56,7 @@ namespace MarsSurvival.UI
         private readonly List<RectTransform> waypoints = new List<RectTransform>();
         private readonly List<Image> waypointIcons = new List<Image>();
         private readonly List<TMP_Text> waypointTexts = new List<TMP_Text>();
+        private readonly List<RectTransform> waypointPlates = new List<RectTransform>();
         private readonly List<TMP_Text> popups = new List<TMP_Text>();
         private Image flash;
         private RawImage warning;
@@ -66,6 +70,7 @@ namespace MarsSurvival.UI
             round = MarsTrainer.UI.UiTheme.Slot(false);
             circle = CircleSprite(128, 0.14f);
             disc = CircleSprite(64, 0f);
+            arrow = ArrowSprite();
         }
 
         // ------------------------------------------------------------------ layout
@@ -74,15 +79,12 @@ namespace MarsSurvival.UI
         {
             GameObject root = new GameObject("Tool HUD", typeof(RectTransform));
             root.transform.SetParent(transform, false);
-            canvas = root.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 50;
-            scaler = root.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 1f;
+            canvas = Overlay(root, 50, out scaler);
             canvasRect = (RectTransform)root.transform;
+            // The markers have their own canvas: they stay up at the rover's wheel, where the tools are away.
+            GameObject signs = new GameObject("Markers", typeof(RectTransform));
+            signs.transform.SetParent(transform, false);
+            markers = Overlay(signs, 49, out markerScaler);
 
             Color pink = MarsTrainer.UI.UiTheme.Text;
             Color purple = MarsTrainer.UI.UiTheme.Ink;
@@ -98,16 +100,21 @@ namespace MarsSurvival.UI
             // Waypoints.
             for (int i = 0; i < WaypointCount; i++)
             {
-                RectTransform marker = NewRect("Waypoint", canvasRect, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(360f, 70f));
-                Image icon = Panel(marker, "Pin", null, new Vector2(0.5f, 0.5f), new Vector2(0f, 16f), new Vector2(18f, 18f), orange);
-                icon.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
-                Panel(icon.rectTransform, "Hole", null, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(11f, 11f), purple);
-                Panel(icon.rectTransform, "Dot", null, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(4f, 4f), pink);
-                TMP_Text label = Label(marker, "", 18, pink, FontStyle.Bold, TextAnchor.UpperCenter);
-                Place(label.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, -12f), new Vector2(360f, 26f));
+                RectTransform marker = NewRect("Waypoint", signs.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(360f, 70f));
+                // A coin-shaped pin whose arrow points at the place: down at it, or off the edge towards it.
+                Image icon = Panel(marker, "Pin", disc, new Vector2(0.5f, 0.5f), new Vector2(0f, 34f), new Vector2(52f, 52f), purple);
+                Image point = Panel(icon.rectTransform, "Arrow", arrow, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(24f, 24f), purple);
+                Image face = Panel(icon.rectTransform, "Face", disc, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(44f, 44f), orange);
+                Panel(face.rectTransform, "Dot", disc, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(16f, 16f), purple);
+                waypointArrows.Add(point.rectTransform);
+                TMP_Text label = Label(marker, "", 26, pink, FontStyle.Bold, TextAnchor.UpperCenter);
+                Place(label.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 82f), new Vector2(360f, 34f));
                 AddShadow(label);
                 waypoints.Add(marker);
                 waypointIcons.Add(icon);
+                Image plate = Panel(marker, "Plate", MarsTrainer.UI.UiTheme.Slot(false), new Vector2(0.5f, 0.5f), new Vector2(0f, 86f), new Vector2(200f, 40f), WithAlpha(MarsTrainer.UI.UiTheme.Panel, 0.85f));
+                plate.transform.SetAsFirstSibling();
+                waypointPlates.Add(plate.rectTransform);
                 waypointTexts.Add(label);
             }
 
@@ -129,7 +136,7 @@ namespace MarsSurvival.UI
             // Work in progress, and why something can't be done: one line under the crosshair.
             promptRect = NewRect("Prompt", canvasRect, new Vector2(0.5f, 0.5f), new Vector2(0f, -64f), new Vector2(1000f, 40f));
             Shade(promptRect, new Vector2(700f, 120f), 0.55f);
-            prompt = Label(promptRect, "", 21, pink, FontStyle.Normal, TextAnchor.MiddleCenter);
+            prompt = Label(promptRect, "", 26, pink, FontStyle.Normal, TextAnchor.MiddleCenter);
             Stretch(prompt.rectTransform);
             AddShadow(prompt);
             promptGroup = promptRect.gameObject.AddComponent<CanvasGroup>();
@@ -143,21 +150,21 @@ namespace MarsSurvival.UI
             tagLine = Panel(tag, "Line", null, new Vector2(0f, 1f), new Vector2(-62f, -22f), new Vector2(50f, 2f), WithAlpha(pink, 0.7f)).rectTransform;
             tagLine.pivot = new Vector2(0f, 0.5f);
             Panel(tag, "Edge", null, new Vector2(0f, 1f), new Vector2(-12f, -8f), new Vector2(3f, 30f), orange).rectTransform.pivot = new Vector2(0f, 1f);
-            tagTitle = Label(tag, "", 26, pink, FontStyle.Bold, TextAnchor.UpperLeft);
-            Place(tagTitle.rectTransform, new Vector2(0f, 1f), new Vector2(4f, -5f), new Vector2(390f, 34f), new Vector2(0f, 1f));
+            tagTitle = Label(tag, "", 30, pink, FontStyle.Bold, TextAnchor.UpperLeft);
+            Place(tagTitle.rectTransform, new Vector2(0f, 1f), new Vector2(4f, -3f), new Vector2(390f, 40f), new Vector2(0f, 1f));
             AddShadow(tagTitle);
-            tagBody = Label(tag, "", 18, WithAlpha(pink, 0.85f), FontStyle.Normal, TextAnchor.UpperLeft);
+            tagBody = Label(tag, "", 23, WithAlpha(pink, 0.92f), FontStyle.Normal, TextAnchor.UpperLeft);
             tagBody.enableWordWrapping = true;
-            Place(tagBody.rectTransform, new Vector2(0f, 1f), new Vector2(4f, -42f), new Vector2(390f, 60f), new Vector2(0f, 1f));
+            Place(tagBody.rectTransform, new Vector2(0f, 1f), new Vector2(4f, -44f), new Vector2(390f, 60f), new Vector2(0f, 1f));
             AddShadow(tagBody);
             for (int i = 0; i < 2; i++)
             {
                 tagRows[i] = NewRect("Do", tag, new Vector2(0f, 1f), Vector2.zero, new Vector2(400f, 36f));
                 tagRows[i].pivot = new Vector2(0f, 1f);
-                RectTransform cap = MarsTrainer.UI.UiStyle.KeyCap(tagRows[i], i == 0 ? "E" : "Click", 34f);
+                RectTransform cap = MarsTrainer.UI.UiStyle.KeyCap(tagRows[i], i == 0 ? "E" : "Click", 40f);
                 cap.anchorMin = cap.anchorMax = cap.pivot = new Vector2(0f, 0.5f);
                 cap.anchoredPosition = new Vector2(4f, 0f);
-                tagVerbs[i] = Label(tagRows[i], "", 21, pink, FontStyle.Normal, TextAnchor.MiddleLeft);
+                tagVerbs[i] = Label(tagRows[i], "", 26, pink, FontStyle.Normal, TextAnchor.MiddleLeft);
                 Place(tagVerbs[i].rectTransform, new Vector2(0f, 0.5f), new Vector2(cap.sizeDelta.x + 16f, 0f), new Vector2(320f, 36f), new Vector2(0f, 0.5f));
                 AddShadow(tagVerbs[i]);
             }
@@ -186,8 +193,8 @@ namespace MarsSurvival.UI
                 icon.raycastTarget = false;
                 slotIcons[i] = icon;
                 slotRings[i] = Panel(slot, "Selected", null, new Vector2(0.5f, 0f), new Vector2(0f, -7f), new Vector2(SlotSize - 12f, 4f), orange);
-                TMP_Text key = Label(slot, "", 18, pink, FontStyle.Bold, TextAnchor.UpperLeft);
-                Place(key.rectTransform, new Vector2(0f, 1f), new Vector2(7f, -3f), new Vector2(30f, 24f), new Vector2(0f, 1f));
+                TMP_Text key = Label(slot, "", 22, pink, FontStyle.Bold, TextAnchor.UpperLeft);
+                Place(key.rectTransform, new Vector2(0f, 1f), new Vector2(8f, -2f), new Vector2(30f, 28f), new Vector2(0f, 1f));
                 AddShadow(key);
                 slotKeys[i] = key;
                 slots[i] = slot;
@@ -196,32 +203,32 @@ namespace MarsSurvival.UI
             RectTransform words = NewRect("Tool text", canvasRect, new Vector2(0.5f, 0f), new Vector2(0f, 146f), new Vector2(1000f, 66f));
             toolText = words.gameObject.AddComponent<CanvasGroup>();
             Shade(words, new Vector2(1100f, 210f), 0.6f);
-            toolName = Label(words, "", 26, pink, FontStyle.Bold, TextAnchor.LowerCenter);
+            toolName = Label(words, "", 30, pink, FontStyle.Bold, TextAnchor.LowerCenter);
             Place(toolName.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 46f), new Vector2(1000f, 34f));
             AddShadow(toolName);
-            toolHint = Label(words, "", 19, WithAlpha(pink, 0.9f), FontStyle.Normal, TextAnchor.LowerCenter);
-            Place(toolHint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(1200f, 28f));
+            toolHint = Label(words, "", 24, WithAlpha(pink, 0.9f), FontStyle.Normal, TextAnchor.LowerCenter);
+            Place(toolHint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 10f), new Vector2(1200f, 32f));
             AddShadow(toolHint);
 
             // What the held tool carries (the seeds), bottom right above the key hints.
-            readoutCard = NewRect("Readout", canvasRect, new Vector2(1f, 0f), new Vector2(-36f, 84f), new Vector2(250f, 120f));
+            readoutCard = NewRect("Readout", canvasRect, new Vector2(1f, 0f), new Vector2(-36f, 96f), new Vector2(280f, 120f));
             readoutCard.pivot = new Vector2(1f, 0f);
             Shade(readoutCard, new Vector2(520f, 340f), 0.65f);
-            readoutTitle = Label(readoutCard, "", 18, pink, FontStyle.Normal, TextAnchor.UpperLeft);
-            Place(readoutTitle.rectTransform, new Vector2(0f, 1f), new Vector2(46f, -3f), new Vector2(200f, 26f), new Vector2(0f, 1f));
+            readoutTitle = Label(readoutCard, "", 24, pink, FontStyle.Normal, TextAnchor.UpperLeft);
+            Place(readoutTitle.rectTransform, new Vector2(0f, 1f), new Vector2(50f, -2f), new Vector2(220f, 32f), new Vector2(0f, 1f));
             AddShadow(readoutTitle);
-            seedKey = MarsTrainer.UI.UiStyle.KeyCap(readoutCard, "R", 30f);
+            seedKey = MarsTrainer.UI.UiStyle.KeyCap(readoutCard, "R", 36f);
             seedKey.anchorMin = seedKey.anchorMax = seedKey.pivot = new Vector2(0f, 1f);
             seedKey.anchoredPosition = Vector2.zero;
-            readoutBody = Label(readoutCard, "", 20, pink, FontStyle.Normal, TextAnchor.UpperLeft);
+            readoutBody = Label(readoutCard, "", 26, pink, FontStyle.Normal, TextAnchor.UpperLeft);
             readoutBody.lineSpacing = 10f;
-            Place(readoutBody.rectTransform, new Vector2(0f, 1f), new Vector2(0f, -42f), new Vector2(250f, 200f), new Vector2(0f, 1f));
+            Place(readoutBody.rectTransform, new Vector2(0f, 1f), new Vector2(0f, -48f), new Vector2(280f, 200f), new Vector2(0f, 1f));
             AddShadow(readoutBody);
 
             // Floating "+research" pop-ups.
             for (int i = 0; i < PopupCount; i++)
             {
-                TMP_Text popup = Label(canvasRect, "", 26, orange, FontStyle.Bold, TextAnchor.MiddleCenter);
+                TMP_Text popup = Label(canvasRect, "", 32, orange, FontStyle.Bold, TextAnchor.MiddleCenter);
                 Place(popup.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(500f, 40f));
                 AddShadow(popup);
                 popups.Add(popup);
@@ -238,7 +245,11 @@ namespace MarsSurvival.UI
             if (belt == null || belt.Tools == null || font == null || expedition == null) return;
             if (canvas == null) Build();
             canvas.enabled = belt.Active;
-            scaler.referenceResolution = new Vector2(1920f, 1080f) / MarsTrainer.UI.HudPrefs.Scale;
+            // Past 140% the tools stop growing, so the hotbar never runs into the vitals.
+            scaler.referenceResolution = markerScaler.referenceResolution = new Vector2(1920f, 1080f) / Mathf.Min(MarsTrainer.UI.HudPrefs.Scale, 1.4f);
+            MarsMissionController mission = MarsMissionController.Instance;
+            markers.enabled = mission != null && !mission.InputBlocked && !MarsHomeScreen.IsOpen;
+            if (markers.enabled) UpdateWaypoints();
             if (!belt.Active) return;
 
             float now = Time.unscaledTime;
@@ -294,14 +305,15 @@ namespace MarsSurvival.UI
                 bool selected = i == belt.Selected && belt.Equipped;
                 slots[i].anchoredPosition = new Vector2(barWidth * 0.5f + (order - (shown - 1) * 0.5f) * (SlotSize + SlotGap), 0f);
                 slotKeys[i].text = (order + 1).ToString();
-                slotBackgrounds[i].color = selected ? WithAlpha(MarsTrainer.UI.UiTheme.Hover, 0.92f) : WithAlpha(MarsTrainer.UI.UiTheme.Panel, 0.6f);
-                slotIcons[i].color = selected ? Color.white : WithAlpha(Color.white, 0.75f);
-                slotRings[i].enabled = selected;
+                slotBackgrounds[i].color = selected ? orange : WithAlpha(MarsTrainer.UI.UiTheme.Panel, 0.85f);
+                slotIcons[i].color = selected ? Color.white : WithAlpha(Color.white, 0.85f);
+                slotRings[i].enabled = false;
+                slots[i].localScale = Vector3.one * Mathf.Lerp(slots[i].localScale.x, selected ? 1.14f : 1f, ease);
             }
             // The bar and the tool's name come up when your hands change, then step back.
             if (shown != lastShown) { lastShown = shown; handsUntil = now + 4f; }
             bool awake = now < handsUntil || now - belt.SwitchedAt < 4f || Input.GetKey(KeyCode.Tab);
-            barGroup.alpha = Mathf.MoveTowards(barGroup.alpha, awake || working ? 1f : 0.6f, dt * 2f);
+            barGroup.alpha = Mathf.MoveTowards(barGroup.alpha, 1f, dt * 2f);
             toolText.alpha = Mathf.MoveTowards(toolText.alpha, awake && belt.CurrentCarried ? 1f : 0f, dt * 4f);
             if (belt.CurrentCarried) { toolName.text = tool.Name; toolHint.text = tool.Hint; }
 
@@ -319,11 +331,11 @@ namespace MarsSurvival.UI
                 seedKey.gameObject.SetActive(more);
                 readoutTitle.text = more ? "Next seed" : "";
                 readoutBody.text = readout;
-                readoutCard.sizeDelta = new Vector2(250f, 46f + readoutBody.preferredHeight);
+                readoutCard.sizeDelta = new Vector2(280f, 52f + readoutBody.preferredHeight);
+                readoutCard.anchoredPosition = new Vector2(-36f, Mathf.Max(96f, 64f * PanelScale(canvasRect.rect) + 14f));   // above "Menu and help"
             }
 
 
-            UpdateWaypoints();
             UpdatePopups(now);
 
             float flashAlpha = Mathf.Clamp01(1f - (now - belt.FlashAt) / 0.35f);
@@ -336,10 +348,12 @@ namespace MarsSurvival.UI
             tagGroup.alpha = Mathf.MoveTowards(tagGroup.alpha, show ? 1f : 0f, dt * (show ? 7f : 10f));
             if (!show) return;
             string title, body;
+            MarsTaskTarget picked = use == null || MarsMissionController.Instance == null || MarsMissionController.Instance.Tools == null ? null : MarsMissionController.Instance.Tools.AimedUse;
+            if (picked != null && picked.kind == MarsTaskTarget.Kind.Plant && belt.Target.Get<MarsTaskTarget>() != picked) click = null;   // that would be another plant: say one thing at a time
             if (use == null || !MarsLookInfo.Describe(belt.Target, expedition, out title, out body)) title = body = "";
             float y = -6f;
             tagTitle.text = title;
-            if (title.Length > 0) y -= 38f;
+            if (title.Length > 0) y -= 42f;
             tagBody.text = body;
             if (body.Length > 0) { y -= tagBody.GetPreferredValues(body, 390f, 0f).y + 8f; }
             string[] verbs = { use, click };
@@ -350,14 +364,16 @@ namespace MarsSurvival.UI
                 if (!on) continue;
                 tagVerbs[i].text = Capitalize(verbs[i]);
                 tagRows[i].anchoredPosition = new Vector2(0f, y);
-                y -= 42f;
+                y -= 48f;
             }
             tag.sizeDelta = new Vector2(400f, -y);
 
             Vector2 point; bool behind;
-            if (!belt.Target.Hit || !ToCanvas(belt.Target.Point, out point, out behind) || behind || (point - cross).sqrMagnitude > 300f * 300f) point = cross;
+            // The line runs to the plant E would pick, even when the tool in hand points at another one.
+            Vector3 thing = picked != null && picked.kind == MarsTaskTarget.Kind.Plant ? picked.transform.position + Vector3.up * 0.2f : belt.Target.Point;
+            if (!belt.Target.Hit || !ToCanvas(thing, out point, out behind) || behind || (point - cross).sqrMagnitude > 300f * 300f) point = cross;
             Vector2 half = canvasRect.rect.size * 0.5f;
-            Vector2 to = point + new Vector2(150f, 90f);
+            Vector2 to = point + new Vector2(150f, 40f);   // below the plant's own floating label
             to.x = Mathf.Clamp(to.x, -half.x + 90f, half.x - 430f); to.y = Mathf.Clamp(to.y, -half.y + 260f, half.y - 110f);
             tagAt = tagGroup.alpha < 0.2f ? to : Vector2.Lerp(tagAt, to, ease);
             tag.anchoredPosition = tagAt;
@@ -386,35 +402,62 @@ namespace MarsSurvival.UI
             if (cam == null) return false;
             Vector3 screen = cam.WorldToScreenPoint(world);
             behind = screen.z <= 0f;
-            if (behind) screen = new Vector3(Screen.width - screen.x, Screen.height - screen.y, 0f);
-            return RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out local);
+            if (behind) screen = new Vector3(cam.pixelWidth - screen.x, cam.pixelHeight - screen.y, 0f);
+            return RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, canvas.worldCamera, out local);
+        }
+
+        /// <summary>How much larger the mission panels are than the tools and markers: those stop growing at 140%, and only follow the screen's height.</summary>
+        private static float PanelScale(Rect screen)
+        {
+            return MarsTrainer.UI.HudPrefs.Scale / Mathf.Min(MarsTrainer.UI.HudPrefs.Scale, 1.4f) * Mathf.Sqrt(screen.width / screen.height * 1080f / 1920f);
         }
 
         private void UpdateWaypoints()
         {
             List<MarsExpedition.Waypoint> points = expedition.Waypoints;
+            MissionGoals goals = MarsMissionController.Instance.Goals;
+            RectTransform area = (RectTransform)markers.transform;
             int used = 0;
-            Camera cam = belt.ViewCamera;
+            float big = PanelScale(area.rect);
+            Camera cam = Camera.main;
+            MarsTaskTarget looked = belt.Active && belt.Target.Hit ? belt.Target.Get<MarsTaskTarget>() : null;
             for (int i = 0; i < points.Count && used < WaypointCount && cam != null; i++)
             {
                 float meters = expedition.Meters(Vector3.Distance(cam.transform.position, points[i].position));
-                if (meters < 6f) continue;
+                if (meters < (points[i].goal ? 2.2f : 6f)) continue;
+                // Already looking at that plant (or the one beside it): its own label takes over from the pin.
+                if (points[i].goal && looked != null && looked.kind == MarsTaskTarget.Kind.Plant && (looked.transform.position - points[i].position).sqrMagnitude < 1.5f * 1.5f) continue;
+                Vector3 screen = cam.WorldToScreenPoint(points[i].position);
+                bool behind = screen.z <= 0f;
+                if (behind) screen = new Vector3(cam.pixelWidth - screen.x, cam.pixelHeight - screen.y, 0f);
                 Vector2 local;
-                bool behind;
-                if (!ToCanvas(points[i].position, out local, out behind)) continue;
-                // Off-screen markers stick to the edge so the player knows which way to turn.
-                Vector2 half = canvasRect.rect.size * 0.5f - new Vector2(120f, 150f);
-                if (behind) local = local.normalized * 10000f;
-                local.x = Mathf.Clamp(local.x, -half.x, half.x);
-                local.y = Mathf.Clamp(local.y, -half.y, half.y);
+                if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(area, screen, markers.worldCamera, out local)) continue;
+                // Off-screen markers stick to the edge, clear of the panels, and their arrow says which way to turn.
+                Vector2 half = area.rect.size * 0.5f, wanted = local;
+                if (behind) wanted = local = new Vector2(local.x < 0f ? -10000f : 10000f, 0f);
+                // Its real size: the text decides how wide it is, and its plate reaches 106 above the point.
+                waypointTexts[used].text = points[i].label + "  " + Mathf.RoundToInt(meters) + " m";
+                float plate = waypointTexts[used].preferredWidth + 32f, side = Mathf.Max(150f, plate * 0.5f + 40f);
+                waypointPlates[used].sizeDelta = new Vector2(plate, 40f);
+                local.x = Mathf.Clamp(local.x, -half.x + side, half.x - side);
+                float cardRight = -half.x + (36f + GoalCard.Width * 1.03f) * big + plate * 0.5f + 12f, belowCard = half.y - 118f - (28f + GoalCard.Height * 1.03f) * big;   // the card swells a little when it nudges
+                float top = half.y - 118f - Mathf.Max(96f, MarsMissionHud.MessageBottom) * big;   // 96: the day and coins
+                float floor = -half.y + Mathf.Max(260f * big, MarsMissionHud.DriveKeysTop * big + 40f);
+                bool underCard = local.x < cardRight;
+                // Very large text leaves no gap between the goal card and the rover's keys: go beside the card instead.
+                if (underCard && belowCard < floor) { local.x = cardRight; underCard = false; }
+                local.y = Mathf.Max(floor, Mathf.Min(local.y, underCard ? belowCard : top));
+                bool edge = (wanted - local).sqrMagnitude > 60f * 60f;
+                Vector2 way = edge ? (wanted - local).normalized : Vector2.down;
                 RectTransform marker = waypoints[used];
                 marker.gameObject.SetActive(true);
                 marker.anchoredPosition = local;
-                Color color = MarsLowPoly.ColorOf(points[i].paint);
-                waypointIcons[used].color = color;
-                waypointIcons[used].rectTransform.localScale = Vector3.one * (1f + 0.12f * Mathf.Sin(Time.unscaledTime * 4f));
-                waypointTexts[used].text = points[i].label + "  " + Mathf.RoundToInt(meters) + " m";
-                waypointTexts[used].color = MarsTrainer.UI.UiTheme.Text;
+                bool stuck = points[i].goal && goals.Stuck;
+                float bob = points[i].goal && !MarsMissionController.Instance.ReducedMotion ? Mathf.Abs(Mathf.Sin(Time.unscaledTime * (stuck ? 5f : 2.5f))) * (stuck ? 22f : 7f) : 0f;
+                waypointIcons[used].rectTransform.anchoredPosition = new Vector2(0f, 34f) + (edge ? way * bob : Vector2.up * bob);
+                waypointArrows[used].anchoredPosition = way * 30f;
+                waypointArrows[used].localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(way.y, way.x) * Mathf.Rad2Deg + 90f);
+                marker.localScale = Vector3.one * (points[i].goal ? 1f : 0.75f);
                 used++;
             }
             for (int i = used; i < WaypointCount; i++) waypoints[i].gameObject.SetActive(false);
@@ -452,6 +495,19 @@ namespace MarsSurvival.UI
         }
 
         // ------------------------------------------------------------------ helpers
+
+        private static Canvas Overlay(GameObject root, int order, out CanvasScaler scaler)
+        {
+            Canvas c = root.AddComponent<Canvas>();
+            c.renderMode = RenderMode.ScreenSpaceOverlay;
+            c.sortingOrder = order;
+            scaler = root.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 1f;
+            return c;
+        }
 
         private static string Capitalize(string text)
         {
@@ -570,6 +626,20 @@ namespace MarsSurvival.UI
             texture.SetPixels32(pixels);
             texture.Apply(false, true);
             return texture;
+        }
+
+        /// <summary>A solid triangle pointing down.</summary>
+        private static Sprite ArrowSprite()
+        {
+            const int size = 64;
+            Texture2D texture = NewTexture(size, size);
+            Color32[] pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(Mathf.Clamp01(y * 0.5f - Mathf.Abs(x + 0.5f - size * 0.5f)) * 255f));
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
         }
 
         private static Texture2D NewTexture(int width, int height)

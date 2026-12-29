@@ -47,7 +47,7 @@ namespace MarsSurvival.Gameplay
         public static readonly Vector3 BedFeet = new Vector3(-13.95f, 0.62f, 3.33f);
         /// <summary>The console chair's seat (outpost-local, floor height); you sit facing the screens (-x).</summary>
         public static readonly Vector3 SeatPoint = new Vector3(-14.7f, 0f, 0.15f);
-        /// <summary>The seed kiosk and water pump are drawn this much larger than modelled.</summary>
+        /// <summary>The water pump is drawn this much larger than modelled.</summary>
         private const float StationScale = 1.3f;
         /// <summary>Water pump against the resources wing's south wall (the seed kiosk faces it).</summary>
         public static readonly Vector3 PumpPoint = new Vector3(-12.5f, 0f, -3.2f);
@@ -78,7 +78,10 @@ namespace MarsSurvival.Gameplay
         private sealed class PlantView
         {
             public int index;
-            public Transform soil;
+            public Renderer soil;
+            public GameObject bed;
+            /// <summary>The hatch over a plot you have not bought yet.</summary>
+            public GameObject lid;
             /// <summary>One model per crop kind (SeedKind.All order), and its Bud, Unripe and Ripe stages.</summary>
             public Transform[] crop;
             public Quaternion[] upright;   // each crop's own turn, before it sways
@@ -126,8 +129,12 @@ namespace MarsSurvival.Gameplay
             root = new GameObject("Daily task objects").transform;
             root.SetParent(outpost.transform, false);
 
-            // Greenhouse: one plot per cell of the printed planters' grid (2 columns x 6 rows per bed,
-            // cells 0.9 x 1.3 m, see garden() in tools/blender/outpost_modules.py); plot 1 by the door.
+            // Greenhouse: one plot per cell of the planters' grid (2 columns x 6 rows per bed, cells
+            // 0.9 x 1.3 m, see garden_beds() in tools/blender/garden_assets.py); plot 1 by the door.
+            Model("GardenBeds", root);
+            foreach (float x in new[] { -2.3f, 2.3f })          // the grow lights: pink-white, close over the beds
+                foreach (float z in new[] { -10.4f, -14.2f })
+                    PointLight(new Vector3(x, 2.15f, z), new Color(1f, 0.80f, 0.88f), 3.2f, 1.1f);
             for (int bed = 0; bed < 2; bed++)
             {
                 float x0 = bed == 0 ? -3.3f : 1.3f;
@@ -173,7 +180,8 @@ namespace MarsSurvival.Gameplay
             GameObject shop = new GameObject("Seed shop");
             shop.transform.SetParent(root, false);
             shop.transform.localPosition = ShopPoint;
-            Model("SeedKiosk", shop.transform).localScale = Vector3.one * StationScale;
+            Model("SeedKiosk", shop.transform);
+            PointLight(ShopPoint + new Vector3(0f, 2.05f, -0.45f), new Color(1f, 0.82f, 0.58f), 3f, 1.5f);   // the two pendant lamps over the counter
             BoxCollider shopBox = shop.AddComponent<BoxCollider>();
             shopBox.center = new Vector3(0f, 1.4f, 0f);
             shopBox.size = new Vector3(2.5f, 2.8f, 1.2f);
@@ -205,7 +213,12 @@ namespace MarsSurvival.Gameplay
             target.index = index;
 
             var view = new PlantView { index = index };
-            view.soil = Cube("Soil", spot.transform, new Vector3(0f, 0.01f, 0f), new Vector3(0.8f, 0.02f, 1.2f), MarsPalette.DeepPurple, false).transform;
+            Transform soil = Model("PlotSoil", spot.transform), lid = Model("PlotLid", spot.transform);
+            Transform ground = soil.Find("Soil");
+            view.soil = ground == null ? null : ground.GetComponent<Renderer>();
+            lid.localPosition = new Vector3(0f, -0.03f, 0f);   // its top lies just under the drip line
+            view.bed = soil.gameObject;
+            view.lid = lid.gameObject;
             view.crop = new Transform[SeedKind.All.Length];
             view.stages = new Transform[SeedKind.All.Length][];
             view.upright = new Quaternion[SeedKind.All.Length];
@@ -223,6 +236,7 @@ namespace MarsSurvival.Gameplay
             view.timer = label.AddComponent<TextMeshPro>();
             view.timer.font = MarsTrainer.UI.UiTypeface.Font;
             view.timer.fontSize = 2.4f;
+            view.timer.alpha = 0f;
             view.timer.alignment = TextAlignmentOptions.Center;
             view.timer.enableWordWrapping = false;
             view.timer.rectTransform.sizeDelta = new Vector2(1.2f, 0.3f);
@@ -231,7 +245,7 @@ namespace MarsSurvival.Gameplay
 
         /// <summary>
         /// A Garden model (kiosk or crop) under <paramref name="parent"/>, its materials rebuilt from their
-        /// names ("Mat #RRGGBB", "Metal #RRGGBB", "Glow #RRGGBB"). Empty if the model is missing.
+        /// names ("<kind> #RRGGBB", see MadeOf). Empty if the model is missing.
         /// </summary>
         public static Transform Model(string name, Transform parent)
         {
@@ -266,18 +280,76 @@ namespace MarsSurvival.Gameplay
             if (named.TryGetValue(key, out m)) return m;
             Color color;
             if (!ColorUtility.TryParseHtmlString(key.Substring(key.IndexOf('#')), out color)) color = Color.grey;
-            m = MarsPalette.CreateMatteMaterial("Garden " + key, color);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", key.StartsWith("Metal") ? 0.6f : 0.3f);
-            if (key.StartsWith("Metal") && m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.8f);
-            if (key.StartsWith("Metal")) MarsPalette.Glossy(m);
-            m.SetFloat("_BumpScale", color.g > color.r * 1.1f && color.g > color.b * 1.1f ? 0.7f : 0f);   // green: leaves let light through
-            if (key.StartsWith("Glow"))
-            {
-                m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", color * 1.1f);
-            }
-            named[key] = m;
+            string kind = key.Substring(0, key.IndexOf('#') - 1);
+            bool own = kind.StartsWith("Own ");
+            if (own) kind = kind.Substring(4);
+            named[key] = m = MadeOf(kind, own, color, "Garden " + key);
             return m;
+        }
+
+        /// <summary>
+        /// The material for a kind of stuff (tools/blender/garden_assets.py names them). Own: the pattern
+        /// sticks to the thing, for tools and anything else that is carried.
+        /// </summary>
+        private static Material MadeOf(string kind, bool own, Color color, string name)
+        {
+            Shader leafy = kind == "Leaf" || kind == "Fruit" || kind == "Rind" ? Shader.Find("Mars/Plant") : null;
+            if (leafy != null)
+            {
+                Material plant = new Material(leafy) { name = name, enableInstancing = true };
+                plant.SetFloat("_Kind", kind == "Leaf" ? 0f : kind == "Fruit" ? 1f : 2f);
+                plant.SetFloat("_Smoothness", kind == "Leaf" ? 0.42f : kind == "Fruit" ? 0.78f : 0.6f);
+                return plant;
+            }
+            Material m = MarsPalette.Glossy(MarsPalette.CreateMatteMaterial(name, color));
+            float smooth = 0.35f, metal = 0f, pattern = 2f, wear = 0f;   // painted, unless it says otherwise
+            switch (kind)
+            {
+                case "Mat": wear = 0.35f; break;
+                case "Metal": smooth = 0.52f; metal = 0.65f; wear = 0.7f; break;
+                case "Steel": smooth = 0.66f; metal = 0.9f; pattern = 10f; break;
+                case "Wood": smooth = 0.38f; pattern = 8f; break;
+                case "Stave": smooth = 0.38f; pattern = 9f; break;
+                case "Cloth": smooth = 0.08f; pattern = 3f; break;
+                case "Rubber": smooth = 0.28f; pattern = 0f; break;
+                case "Plastic": smooth = 0.62f; pattern = 0f; break;
+                case "Clay": smooth = 0.12f; break;
+                case "Soil": smooth = 0.10f; pattern = 7f; break;
+                case "Wet": smooth = 0.40f; pattern = 7f; break;
+                case "Glow": case "Lens": pattern = 0f; break;
+            }
+            m.SetFloat("_Smoothness", smooth);
+            m.SetFloat("_Metallic", metal);
+            m.SetFloat("_BumpScale", 0f);
+            if (kind == "Glow") { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", color * 1.1f); }
+            else m.SetColor("_SpecColor", new Color(1f, pattern, wear, own ? 1f : 0f));   // soil too: its uv is all white
+            if (kind == "Glass")
+            {
+                m.SetColor("_SpecColor", Color.clear);
+                m.SetColor("_BaseColor", new Color(color.r, color.g, color.b, 0.12f));
+                m.SetFloat("_Smoothness", 0.92f);
+                m.SetFloat("_Surface", 1f);
+                m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                m.SetFloat("_ZWrite", 0f);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+            return m;
+        }
+
+        private void PointLight(Vector3 at, Color color, float range, float intensity)
+        {
+            GameObject go = new GameObject("Light");
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = at;
+            Light light = go.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = color;
+            light.range = range;
+            light.intensity = intensity;
+            light.shadows = LightShadows.None;
+            light.cullingMask = ~(1 << MarsTerrainInset.GroundLayer);   // it would shine through the walls onto the ground
         }
 
         private MarsTaskTarget Usable(string name, Vector3 centre, Vector3 size, MarsTaskTarget.Kind kind)
@@ -326,27 +398,41 @@ namespace MarsSurvival.Gameplay
 
         private static readonly Color TimerGrow = new Color(0.25f, 0.88f, 1f), TimerDry = new Color(0.7f, 0.8f, 0.9f), TimerReady = new Color(1f, 0.71f, 0.28f);
 
+        private int labelled = -1;   // the plot whose label is on screen
+
         private void UpdatePlants(MissionSimulation sim)
         {
             MissionState state = sim.State;
             Camera cam = Camera.main;
+            // The plant you would act on: the one E picks, or else the one the tool in hand works on.
+            MarsToolBelt belt = MarsExpedition.Instance == null ? null : MarsExpedition.Instance.Belt;
+            MarsToolPickup hands = MarsMissionController.Instance.Tools;
+            MarsTaskTarget aimed = belt == null || !belt.Active ? null
+                : hands != null && hands.AimedUse != null && hands.AimedUse.kind == MarsTaskTarget.Kind.Plant ? hands.AimedUse
+                : belt.Target.Hit ? belt.Target.Get<MarsTaskTarget>() : null;
+            int looked = aimed != null && aimed.kind == MarsTaskTarget.Kind.Plant ? aimed.index : -1;
             foreach (PlantView view in plants)
             {
                 PlotState plot = sim.Plot(view.index);
                 bool unlocked = sim.Unlocked(view.index);
                 int kind = plot == null ? -1 : System.Array.FindIndex(SeedKind.All, k => k.id == plot.seed);
                 bool show = unlocked && kind >= 0;
-                // Locked plots are covered with a pale lid; dry soil is light, moist soil dark.
+                // Locked plots are covered with a lid; dry soil is light and dull, moist soil dark and shiny.
                 bool wet = show && plot.wetUntil > state.elapsedSeconds;
-                view.soil.localScale = new Vector3(0.8f, unlocked ? 0.02f : 0.03f, 1.2f);   // fills its grid cell
-                view.soil.GetComponent<Renderer>().sharedMaterial = Material(!unlocked ? MarsPalette.ClaySand : wet ? MarsPalette.DeepPurple : MarsPalette.Mauve);
+                if (view.lid.activeSelf == unlocked) view.lid.SetActive(!unlocked);
+                if (view.bed.activeSelf != unlocked) view.bed.SetActive(unlocked);
+                if (view.soil != null) view.soil.sharedMaterial = wet ? Named("Wet #3A2418") : Named("Soil #7A5138");
                 for (int k = 0; k < view.crop.Length; k++)
                 {
                     bool on = show && k == kind;
                     if (view.crop[k].gameObject.activeSelf != on) view.crop[k].gameObject.SetActive(on);
                 }
                 view.timer.gameObject.SetActive(show);
-                if (!show) continue;
+                if (!show)
+                {
+                    if (labelled == view.index) { labelled = -1; view.timer.alpha = 0f; }
+                    continue;
+                }
                 // Three stages: bud, unripe, ripe; each grows a little within its stage.
                 float growth = (float)plot.growth, budEnd = BudEnds[kind];
                 int stage = plot.Ripe ? 2 : growth < budEnd ? 0 : 1;
@@ -361,9 +447,23 @@ namespace MarsSurvival.Gameplay
                 // Timer: time left while moist, a prompt while dry, READY when ripe.
                 double left = plot.SecondsLeft;
                 view.timer.text = plot.Ripe ? "READY" : wet ? ((int)left / 60) + ":" + ((int)left % 60).ToString("00", CultureInfo.InvariantCulture) : "WATER";
+                float seen = view.timer.alpha;   // setting the colour resets it
                 view.timer.color = plot.Ripe ? TimerReady : wet ? TimerGrow : TimerDry;
                 view.timer.transform.localPosition = new Vector3(0f, stage == 0 ? 0.4f : kind == 1 ? 1.15f : 0.6f, 0f);
-                if (cam != null) view.timer.transform.rotation = Quaternion.LookRotation(view.timer.transform.position - cam.transform.position, Vector3.up);
+                if (cam != null)
+                {
+                    Vector3 off = view.timer.transform.position - cam.transform.position;
+                    view.timer.transform.rotation = Quaternion.LookRotation(off, Vector3.up);
+                    // Only the plant you look at shows its label, so labels never lie over each other;
+                    // none half under the goal card or cut off by the top of the screen.
+                    Vector3 start = view.timer.transform.position - view.timer.transform.right * (view.timer.preferredWidth * 0.5f), rise = view.timer.transform.up * 0.1f;
+                    bool whole = cam.WorldToViewportPoint(view.timer.transform.position + view.timer.transform.up * 0.12f).y < 1f;
+                    bool shown = view.index == looked && (labelled < 0 || labelled == looked) && whole && 
+                        !MarsSurvival.UI.GoalCard.Covers(cam.WorldToScreenPoint(start + rise)) && !MarsSurvival.UI.GoalCard.Covers(cam.WorldToScreenPoint(start - rise));
+                    view.timer.alpha = Mathf.MoveTowards(seen, shown ? 1f : 0f, Time.deltaTime * 6f);
+                    if (shown) labelled = view.index;
+                    else if (labelled == view.index && view.timer.alpha <= 0f) labelled = -1;   // gone: the next may come up
+                }
             }
         }
     }

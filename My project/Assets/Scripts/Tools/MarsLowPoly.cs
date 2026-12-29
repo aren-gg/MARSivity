@@ -73,7 +73,16 @@ namespace MarsSurvival.Tools
         {
             Mesh mesh;
             Material[] used;
-            if (!toolMeshes.TryGetValue(id, out mesh))
+            // The garden tools are modelled in Blender (tools/blender/garden_assets.py), in the same metres and axes.
+            if (!toolMeshes.TryGetValue(id, out mesh) && Resources.Load<GameObject>("Garden/Tools/" + id) != null)
+            {
+                Transform made = MarsSurvival.Gameplay.MarsWorldTasks.Model("Tools/" + id, null);
+                mesh = made.GetComponentInChildren<MeshFilter>().sharedMesh;
+                toolMeshes[id] = mesh;
+                toolMaterials[id] = made.GetComponentInChildren<MeshRenderer>().sharedMaterials;
+                Object.Destroy(made.gameObject);
+            }
+            if (mesh == null)
             {
                 TextAsset text = Resources.Load<TextAsset>("MarsTools/Models/" + id + ".obj");
                 if (text == null) return null;

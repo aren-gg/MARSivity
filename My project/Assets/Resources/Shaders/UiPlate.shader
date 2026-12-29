@@ -5,7 +5,7 @@ Shader "Mars/UI Plate"
     Properties
     {
         [HideInInspector] _MainTex("", 2D) = "white" {}
-        _Cut("Corner cut", Float) = 10
+        _Cut("Corner radius", Float) = 16
         _Glass("Frosted glass", Range(0, 1)) = 0
         _Shade("Soft shade without an edge", Range(0, 1)) = 0
         _Edge("Edge", Color) = (0.62, 0.68, 0.74, 0.34)
@@ -36,13 +36,11 @@ Shader "Mars/UI Plate"
             struct V { float4 p : SV_POSITION; float4 c : COLOR; float4 at : TEXCOORD0; float4 screen : TEXCOORD1; float2 local : TEXCOORD2; };
             V Vert(A v) { V o; o.p = UnityObjectToClipPos(v.p); o.c = v.c; o.at = v.at; o.screen = ComputeScreenPos(o.p); o.local = v.p.xy; return o; }
 
-            // Distance to a box with its top left and bottom right corners cut off; below zero inside.
+            // Distance to a box with round corners; below zero inside.
             float Plate(float2 p, float2 h, float cut)
             {
-                float2 d = abs(p) - h; float box = length(max(d, 0)) + min(max(d.x, d.y), 0);
-                float corner = (dot(p, float2(-0.7071, 0.7071)) - dot(h, 0.7071)) + cut * 0.7071;
-                float other = (dot(p, float2(0.7071, -0.7071)) - dot(h, 0.7071)) + cut * 0.7071;
-                return max(box, max(corner, other));
+                float2 d = abs(p) - h + cut;
+                return length(max(d, 0)) + min(max(d.x, d.y), 0) - cut;
             }
             float4 Frag(V i) : SV_Target
             {
@@ -54,7 +52,7 @@ Shader "Mars/UI Plate"
                 }
                 else
                 {
-                    float d = Plate(p, h, min(_Cut, min(h.x, h.y) * 0.5)), up = p.y / h.y * 0.5 + 0.5;
+                    float d = Plate(p, h, min(_Cut, min(h.x, h.y))), up = p.y / h.y * 0.5 + 0.5;
                     float grain = frac(sin(dot(floor(i.p.xy), float2(12.9898, 78.233))) * 43758.5453) - 0.5;
                     float glass = _Glass * _UiGlassOn;
                     float3 behind = tex2D(_UiGlassTex, i.screen.xy / i.screen.w).rgb;

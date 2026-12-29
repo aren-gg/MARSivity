@@ -620,13 +620,14 @@ namespace MarsSurvival.Base
         private void Tool(string id, float x, float y, float z, float yaw = 0f, bool lay = false,
             float leanX = 0f, float leanZ = 0f)
         {
-            GameObject prefab = Resources.Load<GameObject>("MarsTools/" + id);
-            if (prefab == null)
+            bool garden = Resources.Load<GameObject>("Garden/Tools/" + id) != null;   // these come with their own materials
+            GameObject prefab = garden ? null : Resources.Load<GameObject>("MarsTools/" + id);
+            if (prefab == null && !garden)
             {
                 toolsMissing++;
                 return;
             }
-            GameObject tool = UnityEngine.Object.Instantiate(prefab, current.transform, false);
+            GameObject tool = garden ? MarsSurvival.Tools.MarsLowPoly.LoadTool(id, current.transform) : UnityEngine.Object.Instantiate(prefab, current.transform, false);
             tool.name = id;
             int copy = 0;
             foreach (MarsBaseTool other in current.GetComponentsInChildren<MarsBaseTool>(true)) if (other.toolId == id) copy++;
@@ -646,7 +647,7 @@ namespace MarsSurvival.Base
                 tool.transform.localPosition = new Vector3(x, y - lowest * Mathf.Cos(lean), z);
                 tool.transform.localRotation = Quaternion.Euler(leanX, yaw, leanZ);
             }
-            foreach (MeshRenderer renderer in tool.GetComponentsInChildren<MeshRenderer>(true))
+            if (!garden) foreach (MeshRenderer renderer in tool.GetComponentsInChildren<MeshRenderer>(true))
             {
                 Material[] shared = renderer.sharedMaterials;
                 for (int i = 0; i < shared.Length; i++) shared[i] = PaletteMaterial(shared[i], renderer.gameObject.name);
@@ -768,13 +769,13 @@ namespace MarsSurvival.Base
             Shell(r, 2.7f, White, DarkRed, 1.1f, null, new[] { Arch(0f) }, null, null);
             // Props are the ResourcesDecor model (MarsWorldTasks); these stop you walking through them.
             AddCollider(-14f, 0f, -3.9f, -11f, 2.4f, -2.5f);        // the pump (1.3x)
-            AddCollider(-11.85f, 0f, 2.6f, -9.35f, 2.4f, 3.8f);     // the seed kiosk (1.3x)
+            AddCollider(-11.85f, 0f, 2.6f, -9.35f, 2.4f, 3.8f);     // the seed kiosk
             AddCollider(-16f, 0f, -3.9f, -13.9f, 2.4f, -2.9f);      // reserve tanks
             AddCollider(-10.65f, 0f, -3.9f, -8.1f, 2.2f, -3.2f);    // supply rack
             AddCollider(-16f, 0f, 2.85f, -13.6f, 1.7f, 3.95f);      // crew bunk
             AddCollider(-16f, 0f, -0.95f, -15.1f, 0.85f, 0.95f);    // console desk under the window (the chair is walk-through)
             AddCollider(-13.05f, 0f, 3.1f, -12.45f, 0.9f, 3.7f);    // crates by the kiosk
-            AddCollider(-9.1f, 0f, 2.95f, -7.9f, 1.3f, 3.65f);      // crates by the door
+            AddCollider(-9.1f, 0f, 3.2f, -7.95f, 1.95f, 3.85f);     // seedling rack by the door
             End();
         }
 
@@ -817,7 +818,7 @@ namespace MarsSurvival.Base
             Tool("hydro_sprayer", 1f, 0.95f, -17.75f, 180f);
             Tool("regolith_shovel", 0f, 0.53f, -17.93f, 0f);   // hanging on the board's two hooks, blade to the aisle
             Tool("work_lamp", -1f, 0.95f, -17.75f, 180f);
-            Lamp(0f, 2.2f, -16.9f, 4.5f, 0.9f);   // lights the shed bays
+            Lamp(0f, 2.1f, -16.0f, 4.5f, 0.5f);   // lights the shed bays
             End();
         }
 

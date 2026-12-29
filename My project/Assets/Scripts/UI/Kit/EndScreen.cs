@@ -12,8 +12,12 @@ namespace MarsTrainer.UI
         public void Show(string reason, double sols)
         {
             gameObject.SetActive(true);
-            report.text = reason + "\n\nYou lasted " + sols.ToString("0.0") + " sols.";
+            report.text = reason + "\nYou lasted " + (sols < 1 ? "less than a day. " : sols.ToString("0.0") + " days. ") + Tip(reason);
             restart.Select();
+        }
+        private static string Tip(string reason)
+        {
+            return reason.Contains("oxygen") ? "Tip: go back inside when your air is low." : reason.Contains("water") ? "Tip: drink at the water pump." : "Tip: eat the plants you grow.";
         }
         private static void Restart()
         {
@@ -27,9 +31,9 @@ namespace MarsTrainer.UI
             var content = StatBar.Frame(panel, "End content", 0.25f, 0.3f, 0.75f, 0.7f); StatBar.Stack(content);
             UiEase.On(content);
             var view = panel.gameObject.AddComponent<EndScreen>();
-            StatBar.Text(content, "The astronaut did not make it", GameConstants.UiTitle, GameConstants.UiCard);
+            StatBar.Text(content, "Game over", GameConstants.UiTitle, GameConstants.UiCard);
             view.report = StatBar.Text(content, "", height: GameConstants.UiCard);
-            view.restart = StatBar.Button(content, "Start again", Restart);
+            view.restart = StatBar.Button(content, "Try again", Restart);
             panel.gameObject.SetActive(false); return view;
         }
     }

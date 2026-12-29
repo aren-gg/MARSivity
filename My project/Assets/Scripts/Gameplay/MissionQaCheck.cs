@@ -597,6 +597,9 @@ namespace MarsSurvival.Gameplay
             Check(s.basket[0] == basket + 1 && s.credits == credits + 15, "Sell 1 sells just one lettuce", mission.Notice);
             mission.Execute("sell", "lettuce");
             Check(s.basket[0] == 0 && s.credits == credits + (basket + 2) * 15, "Sell all sells the rest, 15 credits each", mission.Notice);
+            Check(s.done[(int)Deed.Plant] >= 3 && s.done[(int)Deed.Water] >= 3 && s.done[(int)Deed.Pick] >= 3 && s.done[(int)Deed.Sell] >= 3 && s.done[(int)Deed.BuySeed] >= 1,
+                "The first-day goals count planting, watering, picking, selling and buying", string.Join(" ", s.done));
+            Check(mission.Goals.Title.Length > 0 && mission.Goals.Log().Count == 11, "There is always a goal, and a list of all of them", mission.Goals.Title);
             s.credits += 200;
             credits = s.credits;
             mission.Execute("buy", "plots");

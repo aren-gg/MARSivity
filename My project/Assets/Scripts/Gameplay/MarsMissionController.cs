@@ -20,6 +20,7 @@ namespace MarsSurvival.Gameplay
         public EnvironmentSample Environment { get; private set; }
         public MissionWorld World { get; private set; }
         public MarsToolPickup Tools { get; private set; }
+        public MissionGoals Goals { get; private set; }
         public bool Ready { get; private set; }
         public bool Paused { get; private set; }
         public bool ShopOpen { get; private set; }
@@ -59,6 +60,7 @@ namespace MarsSurvival.Gameplay
                 Screen.SetResolution(1280, 800, FullScreenMode.Windowed);
             World = gameObject.AddComponent<MissionWorld>();
             Tools = gameObject.AddComponent<MarsToolPickup>();
+            Goals = gameObject.AddComponent<MissionGoals>();
             gameObject.AddComponent<MarsMissionHud>();
             gameObject.AddComponent<MissionQaCheck>();
         }
@@ -135,7 +137,7 @@ namespace MarsSurvival.Gameplay
             player.RestoreMissionPose(outpost.transform.TransformPoint(MarsWorldTasks.SpawnPoint), outpost.transform.eulerAngles.y + 180f);   // facing the tree
             pendingTime = 0; Paused = false; lastSaveSol = 0;
             SetShopOpen(false);
-            Notice = "Sol 1, 07:00. Take the shovel and sprayer from the greenhouse, then sow your lettuce seeds.";
+            Notice = "Welcome to Mars! Your goal is at the top left.";
         }
         public void SetShopOpen(bool value) { ShopOpen = value && IsRunning; UpdateCursor(); }
         public void SetPaused(bool value) { Paused = value; UpdateCursor(); }
@@ -159,7 +161,7 @@ namespace MarsSurvival.Gameplay
         {
             if (Simulation == null || !Simulation.Asleep) return;
             Simulation.State.sleepUntil = 0; pendingTime = 0;
-            Notice = "Up already.";
+            Notice = "You got up early.";
         }
         /// <summary>Real seconds the night waits before running fast, so you see the astronaut get into the bunk and lie down.</summary>
         public const float SettleSeconds = 4f;
@@ -185,9 +187,9 @@ namespace MarsSurvival.Gameplay
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(SavePath)); File.WriteAllText(SavePath + ".tmp", JsonUtility.ToJson(Simulation.State, true));
                 if (File.Exists(SavePath)) File.Replace(SavePath + ".tmp", SavePath, SavePath + ".bak"); else File.Move(SavePath + ".tmp", SavePath);
-                Notice = "Saved.";
+                Notice = "Game saved.";
             }
-            catch (Exception e) { Notice = "Save failed: " + e.Message; }
+            catch (Exception e) { Notice = "Could not save the game. " + e.Message; }
         }
         public void LoadMission()
         {
@@ -196,12 +198,12 @@ namespace MarsSurvival.Gameplay
             {
                 MissionState s;
                 try { s = ReadSave(SavePath); }
-                catch { s = ReadSave(SavePath + ".bak"); Notice = "Recovered the previous backup save."; }
+                catch { s = ReadSave(SavePath + ".bak"); Notice = "Loaded an older save."; }
                 Simulation = new MissionSimulation(s);
                 player.RestoreMissionPose(new Vector3((float)s.playerX, (float)s.playerY, (float)s.playerZ), (float)s.playerYaw);
-                pendingTime = 0; Notice = "Loaded."; SetShopOpen(false);
+                pendingTime = 0; Notice = "Game loaded."; SetShopOpen(false);
             }
-            catch (Exception e) { Notice = "Load failed: " + e.Message; }
+            catch (Exception e) { Notice = "No saved game could be loaded."; }
         }
         private static MissionState ReadSave(string path)
         {

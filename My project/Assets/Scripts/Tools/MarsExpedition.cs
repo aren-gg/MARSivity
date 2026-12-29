@@ -32,7 +32,8 @@ namespace MarsSurvival.Tools
         {
             public Vector3 position;
             public string label;
-            public Paint paint;
+            /// <summary>Where the current goal is: drawn large. Others are small reminders.</summary>
+            public bool goal;
         }
 
         public static MarsExpedition Instance { get; private set; }
@@ -147,10 +148,15 @@ namespace MarsSurvival.Tools
         {
             Waypoints.Clear();
             if (outpost == null) outpost = FindObjectOfType<MarsOutpost>();
+            MissionGoals goals = Mission == null ? null : Mission.Goals;
+            bool toGoal = goals != null && goals.HasTarget;
+            if (toGoal) Waypoints.Add(new Waypoint { position = goals.Target, label = goals.TargetName, goal = true });
+            // Outside, the way home always shows (unless the goal marker already points there).
             if (Outdoors && outpost != null && outpost.IsPlaced)
-                Waypoints.Add(new Waypoint { position = outpost.DoorPosition + Vector3.up * Units(2.4f), label = "Airlock", paint = Paint.WarmOrange });
-            if (State != null && State.astronaut.water < MissionSettings.WaterLow && outpost != null && outpost.IsPlaced)
-                Waypoints.Add(new Waypoint { position = MarsWorldTasks.World(MarsWorldTasks.PumpPoint + Vector3.up * 2.6f), label = "Water pump", paint = Paint.PalePink });
+            {
+                Vector3 door = outpost.DoorPosition + Vector3.up * Units(2.4f);
+                if (!toGoal || FlatDistance(goals.Target, door) > Units(3f)) Waypoints.Add(new Waypoint { position = door, label = "Base" });
+            }
             for (int i = Popups.Count - 1; i >= 0; i--)
                 if (Time.unscaledTime - Popups[i].time > 2f) Popups.RemoveAt(i);
         }

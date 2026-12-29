@@ -470,7 +470,7 @@ namespace MarsSurvival.Vehicles
             if (km > 0f)
             {
                 BatteryKwh = Mathf.Max(0f, BatteryKwh - km * consumptionKwhPerKm);
-                if (BatteryKwh <= 0f && powered) Notice("Battery empty · park in the hangar to charge");
+                if (BatteryKwh <= 0f && powered) Notice("Battery empty. Park in the garage to charge");
             }
 
             if (driven && player != null) player.transform.position = transform.position;

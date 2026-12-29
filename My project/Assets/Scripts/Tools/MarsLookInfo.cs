@@ -28,12 +28,17 @@ namespace MarsSurvival.Tools
             if (use == null) return false;
             title = use.name;
             body = "";
-            if (use.kind == MarsTaskTarget.Kind.Bunk) body = "Time runs fast until morning; your plants keep growing.";
+            if (use.kind == MarsTaskTarget.Kind.Plant)
+            {
+                SeedKind crop = SeedKind.Find(mission.Simulation.Plot(use.index).seed);
+                title = crop == null ? "Planting spot" : crop.name;
+            }
+            if (use.kind == MarsTaskTarget.Kind.Bunk) { title = "Bed"; body = "Skip to morning. Your plants keep growing."; }
             if (use.kind == MarsTaskTarget.Kind.Food)
             {
                 int crops = 0;
                 foreach (int n in mission.Simulation.State.basket) crops += n;
-                body = "Crops in your basket: " + crops;
+                body = "Food you can eat: " + crops;
             }
             return true;
         }

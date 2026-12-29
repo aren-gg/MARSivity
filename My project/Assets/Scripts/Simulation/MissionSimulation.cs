@@ -23,6 +23,7 @@ namespace MarsSurvival.Simulation
             State = state ?? throw new ArgumentNullException("state");
             while (State.plots.Count < MissionSettings.MaxPlots) State.plots.Add(new PlotState());
             if (State.seeds == null || State.seeds.Length != SeedKind.All.Length) State.seeds = new int[SeedKind.All.Length];
+            if (State.done == null || State.done.Length != 8) State.done = new int[8];
             if (State.basket == null || State.basket.Length != SeedKind.All.Length) State.basket = new int[SeedKind.All.Length];
         }
 
@@ -50,12 +51,12 @@ namespace MarsSurvival.Simulation
             {
                 case "eat":
                 {
-                    if (State.astronaut.food > 95) return Fail("You are not hungry.", out reason);
+                    if (State.astronaut.food > 95) return Fail("You are not hungry yet.", out reason);
                     // A named crop (the one in hand), else the cheapest one in the basket.
                     int best = kind >= 0 && State.basket[kind] > 0 ? kind : -1;
                     if (kind < 0)
                         for (int i = 0; i < SeedKind.All.Length; i++) if (State.basket[i] > 0 && (best < 0 || SeedKind.All[i].sellPrice < SeedKind.All[best].sellPrice)) best = i;
-                    if (best < 0) return Fail("Nothing to eat. Harvest a crop first.", out reason);
+                    if (best < 0) return Fail("You have nothing to eat. Pick a plant first.", out reason);
                     State.basket[best]--;
                     State.astronaut.food = Math.Min(100, State.astronaut.food + SeedKind.All[best].food);
                     reason = "Ate a " + SeedKind.All[best].name.ToLowerInvariant() + ".";
@@ -63,64 +64,71 @@ namespace MarsSurvival.Simulation
                 }
                 case "drink":
                     State.astronaut.water = 100;   // the pump always fills you up
-                    reason = "Drank water.";
+                    Did(Deed.Drink);
+                    reason = "You drank some water.";
                     break;
                 case "sleep":
-                    if (ctx.zone == PlayerZone.Outdoors) return Fail("Sleep inside the habitat.", out reason);
+                    if (ctx.zone == PlayerZone.Outdoors) return Fail("You can only sleep inside the base.", out reason);
                     State.sleepUntil = State.elapsedSeconds + SecondsUntilMorning();
-                    reason = "Sleeping until 07:00.";
+                    Did(Deed.Sleep);
+                    reason = "Sleeping until morning.";
                     break;
                 case "plant":
                 {
-                    if (plot == null || !Unlocked(spot)) return Fail("This spot is locked. Buy more plots at the seed shop.", out reason);
+                    if (plot == null || !Unlocked(spot)) return Fail("This spot is locked. Buy more spots at the seed shop.", out reason);
                     if (plot.seed != "") return Fail("Something is already growing here.", out reason);
                     int pick = kind >= 0 ? kind : Array.FindIndex(State.seeds, n => n > 0);
-                    if (pick < 0 || State.seeds[pick] <= 0) return Fail("No seeds. Buy some at the seed shop.", out reason);
+                    if (pick < 0 || State.seeds[pick] <= 0) return Fail("You have no seeds. Buy some at the seed shop.", out reason);
                     State.seeds[pick]--;
                     plot.seed = SeedKind.All[pick].id; plot.growth = 0; plot.wetUntil = 0;
-                    reason = "Sowed " + SeedKind.All[pick].name.ToLowerInvariant() + ". Water it to make it grow.";
+                    Did(Deed.Plant);
+                    reason = "Planted " + SeedKind.All[pick].name.ToLowerInvariant() + ". Now water it.";
                     break;
                 }
                 case "water":
-                    if (plot == null || plot.seed == "") return Fail("Nothing is sown here.", out reason);
-                    if (plot.Ripe) return Fail("Ripe. Pick it with E.", out reason);
+                    if (plot == null || plot.seed == "") return Fail("Nothing is planted here.", out reason);
+                    if (plot.Ripe) return Fail("It is ready! Press E to pick it.", out reason);
                     // One watering carries the crop to ripe: it stays moist for the rest of its grow time.
                     SeedKind grown = SeedKind.Find(plot.seed);
                     plot.wetUntil = State.elapsedSeconds + grown.GameSeconds * (1 - plot.growth);
-                    reason = "Watered. Ripe in " + Math.Ceiling(grown.seconds * (1 - plot.growth)) + " s.";
+                    Did(Deed.Water);
+                    reason = "Watered! Ready in " + Math.Ceiling(grown.seconds * (1 - plot.growth)) + " seconds.";
                     break;
                 case "pick":
                 {
-                    if (plot == null || !plot.Ripe) return Fail("Not ripe yet.", out reason);
+                    if (plot == null || !plot.Ripe) return Fail("It is not ready yet.", out reason);
                     int index = Array.FindIndex(SeedKind.All, s => s.id == plot.seed);
                     State.basket[index]++;
                     plot.seed = ""; plot.growth = 0; plot.wetUntil = 0;
+                    Did(Deed.Pick);
                     reason = "Picked a " + SeedKind.All[index].name.ToLowerInvariant() + ".";
                     break;
                 }
                 case "buy":
                     if (target == "plots")
                     {
-                        if (!CanExpand) return Fail("The greenhouse is fully planted out.", out reason);
-                        if (State.credits < ExpansionPrice) return Fail("Not enough credits.", out reason);
+                        if (!CanExpand) return Fail("Your greenhouse is already full size.", out reason);
+                        if (State.credits < ExpansionPrice) return Fail("Not enough coins.", out reason);
                         State.credits -= ExpansionPrice;
                         State.unlockedPlots = Math.Min(MissionSettings.MaxPlots, State.unlockedPlots + MissionSettings.PlotsPerExpansion);
-                        reason = "Greenhouse expanded to " + State.unlockedPlots + " plots.";
+                        reason = "Your greenhouse now has " + State.unlockedPlots + " spots.";
                         break;
                     }
                     if (kind < 0) return Fail("Unknown seed.", out reason);
-                    if (State.credits < SeedKind.All[kind].price) return Fail("Not enough credits.", out reason);
+                    if (State.credits < SeedKind.All[kind].price) return Fail("Not enough coins.", out reason);
                     State.credits -= SeedKind.All[kind].price;
                     State.seeds[kind]++;
+                    Did(Deed.BuySeed);
                     reason = "Bought " + SeedKind.All[kind].name.ToLowerInvariant() + " seeds.";
                     break;
                 case "sell":       // the whole basket of one crop
                 case "sellone":    // just one
                 {
-                    if (kind < 0 || State.basket[kind] <= 0) return Fail("Nothing of that to sell.", out reason);
+                    if (kind < 0 || State.basket[kind] <= 0) return Fail("You have none of those to sell.", out reason);
                     int count = action == "sellone" ? 1 : State.basket[kind];
                     int earned = count * SeedKind.All[kind].sellPrice;
-                    reason = "Sold " + count + " " + SeedKind.All[kind].name.ToLowerInvariant() + " for " + earned + " credits.";
+                    reason = "Sold " + count + " " + SeedKind.All[kind].name.ToLowerInvariant() + " for " + earned + " coins.";
+                    Did(Deed.Sell, count);
                     State.credits += earned;
                     State.basket[kind] -= count;
                     break;
@@ -160,10 +168,11 @@ namespace MarsSurvival.Simulation
             }
             State.elapsedSeconds += seconds;
             if (!Asleep) State.sleepUntil = 0;
-            string cause = a.oxygen <= 0 ? "You ran out of oxygen outside." : a.food <= 0 ? "You starved." : a.water <= 0 ? "You died of thirst." : null;
+            string cause = a.oxygen <= 0 ? "You ran out of oxygen outside." : a.food <= 0 ? "You ran out of food." : a.water <= 0 ? "You ran out of water." : null;
             if (cause != null) { State.phase = MissionPhase.Lost; State.endingReason = cause; LastResult = cause; }
         }
 
+        private void Did(Deed deed, int times = 1) { State.done[(int)deed] += times; }
         private bool Fail(string text, out string reason) { reason = text; LastResult = text; return false; }
     }
 }

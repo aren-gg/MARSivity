@@ -14,10 +14,9 @@ using Ui = MarsTrainer.Sim.GameConstants;
 namespace MarsSurvival.UI
 {
     /// <summary>
-    /// The in-game screen. It keeps out of the way: the time top left and three slim life-support lines bottom left,
-    /// dimmed while all is well. A line lights up with its number when it changes or runs low; credits, plots and
-    /// key hints come up when they change or while Tab is held. Messages pass at the top and go. Also the seed
-    /// shop, pause and end screens.
+    /// The in-game screen. Everything a player needs stays in view, with its name: the goal top left, the day and
+    /// coins top right, and air, water and food bottom left. Messages pass at the top and go. Also the seed shop,
+    /// pause and end screens.
     /// The mission starts as soon as the home screen closes.
     /// </summary>
     public sealed class MarsMissionHud : MonoBehaviour
@@ -26,16 +25,19 @@ namespace MarsSurvival.UI
         private MarsMissionController mission;
         private TMP_FontAsset font;
         private Color ink, paper, muted, danger;
-        private TMP_Text sol, clock, money, plots, notice;
+        private TMP_Text day, money, plots, notice;
+        private readonly TMP_Text[] names = new TMP_Text[3];
+        private static readonly string[] VitalNames = { "Air", "Water", "Food" };
+        private readonly GameObject[] tracks = new GameObject[3];
+        private RectTransform vitals, purse;
+        private GoalCard goal;
         private const int Segments = 20;
         private readonly RectTransform[] fills = new RectTransform[3], trails = new RectTransform[3];
         private readonly Image[] fillFaces = new Image[3];
         private readonly ResourceGlyph[] glyphs = new ResourceGlyph[3];
-        private readonly CanvasGroup[] rows = new CanvasGroup[3];
-        private readonly float[] trail = { 100f, 100f, 100f }, wake = new float[3], attention = new float[3];
-        private readonly double[] seen = { -1, -1, -1 };
+        private readonly float[] trail = { 100f, 100f, 100f };
         private CanvasGroup details, hintGroup, driveHintGroup, noticeGroup;
-        private float detailsUntil, hintsUntil = -1f, driveHintsUntil, noticeUntil;
+        private float detailsUntil, driveHintsUntil, noticeUntil;
         private int seenCredits = -1;
         private string lastNotice = "";
         private bool wasDriving;
@@ -132,43 +134,38 @@ namespace MarsSurvival.UI
             gameplay = StatBar.Frame(safe, "Mission HUD", 0, 0, 1, 1).gameObject;
             Transform hud = gameplay.transform;
 
-            // Top left: the time, with the sol above it.
-            Shade(hud, new Vector2(0, 1), new Vector2(-110, 90), new Vector2(440, 280), 0.55f);
-            sol = Loose(Region(hud, 0, 0, 200, 28), "", UiStyle.Label, UiTheme.Info, TextAlignmentOptions.MidlineLeft);
-            Pin(sol, new Vector2(0, 1), new Vector2(36, -26)); UiStyle.Caps(sol, 5f);
-            clock = Loose(Region(hud, 0, 0, 200, 48), "", 40, paper, TextAlignmentOptions.MidlineLeft);
-            Pin(clock, new Vector2(0, 1), new Vector2(36, -52)); UiStyle.Readout(clock);
+            goal = GoalCard.Create(hud);
 
-            // Top right, when it matters: credits and plots, then the keys.
-            RectTransform purse = NewRect("Details", hud);
-            purse.anchorMin = purse.anchorMax = purse.pivot = Vector2.one; purse.anchoredPosition = new Vector2(-36, -26); purse.sizeDelta = new Vector2(460, 90);
-            details = purse.gameObject.AddComponent<CanvasGroup>();
-            Shade(purse, Vector2.one, new Vector2(130, 90), new Vector2(520, 280), 0.6f);
-            money = Loose(Region(purse, 0, 44, 460, 46), "", 40, UiTheme.Accent, TextAlignmentOptions.MidlineRight); UiStyle.Readout(money);
-            plots = Loose(Region(purse, 0, 14, 460, 28), "", UiStyle.Label, paper, TextAlignmentOptions.MidlineRight); UiStyle.Caps(plots, 3f);
+            // Top right: the day and time, then the coins; the planting spots under them when they matter.
+            purse = Plate(hud, "Day and coins", Vector2.one, new Vector2(-36, -28), new Vector2(400, 68));
+            day = Label(Region(purse, 24, 0, 220, 68), "", UiStyle.Body, paper, TextAlignmentOptions.MidlineLeft); UiStyle.Readout(day);
+            RectTransform till = NewRect("Coins", purse);
+            till.anchorMin = till.anchorMax = till.pivot = new Vector2(1, .5f); till.anchoredPosition = new Vector2(-22, 0); till.sizeDelta = new Vector2(130, 68);
+            Coin(till, 0, 34);
+            money = Label(Region(till, 44, 0, 86, 68), "", 34, UiTheme.Accent, TextAlignmentOptions.MidlineLeft); UiStyle.Readout(money);
+            RectTransform spots = Plate(purse, "Spots", new Vector2(1, 0), new Vector2(0, -56), new Vector2(300, 48));
+            details = spots.gameObject.AddComponent<CanvasGroup>();
+            plots = Label(spots, "", UiStyle.Label, paper, TextAlignmentOptions.Center);
             RectTransform keys = NewRect("Keys", hud);
             keys.anchorMin = keys.anchorMax = keys.pivot = new Vector2(1, 0); keys.anchoredPosition = new Vector2(-36, 30); keys.sizeDelta = new Vector2(520, 34);
-            hintGroup = Keys(keys, true, "Tab", "Status", "Esc", "Menu");
+            hintGroup = Keys(keys, true, "Esc", "Menu and help");
 
-            // Bottom left: life support. Each line is an icon, a bar with a slower trail behind it, and a number.
-            RectTransform vitals = NewRect("Vitals", hud);
-            vitals.anchorMin = vitals.anchorMax = vitals.pivot = Vector2.zero; vitals.anchoredPosition = new Vector2(36, 30); vitals.sizeDelta = new Vector2(360, 126);
-            Shade(vitals, Vector2.zero, new Vector2(-100, -90), new Vector2(580, 330), 0.6f);
+            // Bottom left: life support. Each line is an icon, its name, a bar with a slower trail behind it, and a number.
+            vitals = Plate(hud, "Vitals", Vector2.zero, new Vector2(36, 30), new Vector2(VitalsWidth, 164));
             ResourceSymbol[] symbols = { ResourceSymbol.Air, ResourceSymbol.Water, ResourceSymbol.Food };
             Color[] tints = { UiTheme.Info, UiTheme.Hex(0x4FA3FF), UiTheme.Hex(0x9AD07A) };
             for (int i = 0; i < 3; i++)
             {
-                RectTransform row = Region(vitals, 0, 84 - i * 42, 360, 34);
-                rows[i] = row.gameObject.AddComponent<CanvasGroup>();
+                RectTransform row = Region(vitals, 20, 110 - i * 48, 372, 40);
                 colors[i] = tints[i];
-                glyphs[i] = ResourceGlyph.Create(row, symbols[i], 26);
-                glyphs[i].Plain = true; glyphs[i].Tint = paper;
-                RectTransform g = glyphs[i].rectTransform; g.anchorMin = g.anchorMax = g.pivot = Vector2.zero; g.anchoredPosition = new Vector2(0, 4); g.sizeDelta = new Vector2(26, 26);
-                RectTransform track = Region(row, 42, 14, 220, 6);
-                Fill(track, WithAlpha(paper, 0.18f));
+                glyphs[i] = ResourceGlyph.Create(row, symbols[i], 30);
+                glyphs[i].Plain = true; glyphs[i].Tint = tints[i];
+                RectTransform g = glyphs[i].rectTransform; g.anchorMin = g.anchorMax = g.pivot = Vector2.zero; g.anchoredPosition = new Vector2(0, 5); g.sizeDelta = new Vector2(30, 30);
+                names[i] = Label(Region(row, 42, 0, 84, 40), VitalNames[i], UiStyle.Body, paper, TextAlignmentOptions.MidlineLeft);
+                RectTransform track = Region(row, 128, 11, 170, 18);
+                Round(track, WithAlpha(paper, 0.2f)); tracks[i] = track.gameObject;
                 trails[i] = Bar(track, WithAlpha(paper, 0.75f)); fills[i] = Bar(track, tints[i]); fillFaces[i] = fills[i].GetComponent<Image>();
-                Fill(Region(track, 220 * Low / 100f, -3, 2, 12), WithAlpha(paper, 0.45f));   // below this mark it is urgent
-                values[i] = Loose(Region(row, 276, 0, 84, 34), "100", 26, paper, TextAlignmentOptions.MidlineLeft);
+                values[i] = Label(Region(row, 298, 0, 70, 40), "100", UiStyle.Heading, paper, TextAlignmentOptions.MidlineRight);
                 UiStyle.Readout(values[i]);
             }
 
@@ -180,13 +177,15 @@ namespace MarsSurvival.UI
             UiStyle.Readout(speed); speed.overflowMode = TextOverflowModes.Overflow;
             TMP_Text kmh = Loose(Region(drive, 264, 62, 120, 30), "km/h", UiStyle.Label, muted, TextAlignmentOptions.MidlineLeft);
             RectTransform cells = Region(drive, 0, 38, 480, 8);
-            for (int k = 0; k < Segments; k++) battery[k] = Fill(Region(cells, k * 24f + 1.5f, 0, 21f, 8), WithAlpha(paper, 0.18f));
-            batteryValue = Loose(Region(drive, 0, 2, 230, 30), "", UiStyle.Body, paper, TextAlignmentOptions.MidlineLeft); UiStyle.Readout(batteryValue);
-            rangeLabel = Loose(Region(drive, 200, 2, 120, 30), "", UiStyle.Label, muted, TextAlignmentOptions.Midline);
-            rangeValue = Loose(Region(drive, 250, 2, 230, 30), "", UiStyle.Body, paper, TextAlignmentOptions.MidlineRight); UiStyle.Readout(rangeValue);
+            for (int k = 0; k < Segments; k++) battery[k] = Fill(Region(cells, k * 24f + 1.5f, 0, 21f, 10), WithAlpha(paper, 0.18f));
+            batteryValue = Loose(Region(drive, 0, -2, 230, 34), "", UiStyle.Body, paper, TextAlignmentOptions.MidlineLeft); UiStyle.Readout(batteryValue);
+            rangeLabel = Loose(Region(drive, 200, -2, 120, 34), "", UiStyle.Label, muted, TextAlignmentOptions.Midline);
+            rangeValue = Loose(Region(drive, 250, -2, 230, 34), "", UiStyle.Body, paper, TextAlignmentOptions.MidlineRight); UiStyle.Readout(rangeValue);
             driveKeys = NewRect("Rover keys", hud);
-            driveKeys.anchorMin = driveKeys.anchorMax = driveKeys.pivot = new Vector2(.5f, 0); driveKeys.anchoredPosition = new Vector2(0, 184); driveKeys.sizeDelta = new Vector2(820, 34);
-            driveHintGroup = Keys(driveKeys, false, "W S", "Drive", "A D", "Steer", "C", "Crab", "Space", "Brake", "E", "Step out");
+            driveKeys.anchorMin = driveKeys.anchorMax = driveKeys.pivot = new Vector2(.5f, 0); driveKeys.anchoredPosition = new Vector2(0, 190); driveKeys.sizeDelta = new Vector2(960, 40);
+            // The cabin screens behind are bright: the keys stand on a plate of their own.
+            Plate(driveKeys, "Shade", new Vector2(.5f, .5f), Vector2.zero, new Vector2(860, 56)).gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            driveHintGroup = Keys(driveKeys, false, "W S", "Drive", "A D", "Steer", "C", "Sideways", "Space", "Brake", "E", "Get out");
 
             // Walking up to the rover: one prompt.
             ridePrompt = NewRect("Rover prompt", hud);
@@ -210,6 +209,7 @@ namespace MarsSurvival.UI
             pause.Closed = () => mission.SetPaused(false);
             pause.Save = () => mission.SaveMission();
             pause.Load = () => mission.LoadMission();
+            pause.Goals = () => mission.Goals.Log();
             end = EndScreen.Create(safe);
         }
 
@@ -221,7 +221,7 @@ namespace MarsSurvival.UI
         private void BuildShop(Transform parent)
         {
             Color accent = UiTheme.Accent;
-            shop = Plate(parent, "Seed shop", new Vector2(1, .5f), new Vector2(-36, 0), new Vector2(660, 0));
+            shop = Plate(parent, "Seed shop", new Vector2(1, .5f), new Vector2(-36, 0), new Vector2(720, 0));
             shop.pivot = new Vector2(1, .5f);
             FacetedImage face = shop.GetComponent<FacetedImage>();
             face.Style = FacetedImage.Look.Glass; face.color = WithAlpha(UiTheme.Panel, 0.92f); face.raycastTarget = true;
@@ -237,7 +237,8 @@ namespace MarsSurvival.UI
             RectTransform head = Line(shop, 58);
             TMP_Text title = Label(Region(head, 0, 0, 360, 58), "Seed shop", 40, paper, TextAlignmentOptions.MidlineLeft);
             UiStyle.Titled(title);
-            shopCredits = Label(Region(head, 332, 0, 260, 58), "", 36, accent, TextAlignmentOptions.MidlineRight);
+            Coin(head, 520, 36);
+            shopCredits = Label(Region(head, 566, 0, 86, 58), "", 36, accent, TextAlignmentOptions.MidlineLeft);
             UiStyle.Readout(shopCredits);
 
             // One card per seed: what it costs in time, what it earns, and what is left after paying for the seed.
@@ -249,35 +250,35 @@ namespace MarsSurvival.UI
             {
                 SeedKind k = SeedKind.All[i];
                 string id = k.id;
-                RectTransform card = Card(shop, 92, crop[i % crop.Length]);
-                Icon(card, id, 18, 12, 68);
-                TMP_Text name = Label(Region(card, 104, 48, 200, 36), k.name, 25, paper, TextAlignmentOptions.MidlineLeft);
+                RectTransform card = Card(shop, 96, crop[i % crop.Length]);
+                Icon(card, id, 20, 12, 72);
+                TMP_Text name = Label(Region(card, 108, 48, 200, 40), k.name, 30, paper, TextAlignmentOptions.MidlineLeft);
                 UiStyle.Titled(name);
-                owned[i] = Label(Region(card, 270, 48, 170, 36), "", UiStyle.Label, UiTheme.Info, TextAlignmentOptions.MidlineLeft);
+                owned[i] = Label(Region(card, 288, 48, 200, 40), "", UiStyle.Label, UiTheme.Info, TextAlignmentOptions.MidlineRight);
                 string dim = "<color=#" + ColorUtility.ToHtmlStringRGB(muted) + ">", end = "</color> ";
-                Label(Region(card, 104, 12, 340, 32), dim + "Ripe in" + end + Duration(k.seconds) + "    " + dim + "Sells" + end + k.sellPrice + "    " + dim + "Profit" + end + "+" + (k.sellPrice - k.price), UiStyle.Label, paper, TextAlignmentOptions.MidlineLeft);
-                buy[i] = ShopButton(card, k.price + " CR", 124, 52, accent, () => Trade("buy", id));
+                Label(Region(card, 108, 10, 390, 34), dim + "Grows in" + end + Duration(k.seconds) + "   " + dim + "Sells for" + end + k.sellPrice, UiStyle.Label, paper, TextAlignmentOptions.MidlineLeft);
+                buy[i] = ShopButton(card, "Buy " + k.price, 136, 60, accent, () => Trade("buy", id));
             }
             Section("Greenhouse");
-            RectTransform grow = Card(shop, 80, UiTheme.Info);
-            expandRow = Label(Region(grow, 24, 40, 380, 34), "", 25, paper, TextAlignmentOptions.MidlineLeft);
+            RectTransform grow = Card(shop, 88, UiTheme.Info);
+            expandRow = Label(Region(grow, 24, 44, 460, 38), "", 28, paper, TextAlignmentOptions.MidlineLeft);
             UiStyle.Titled(expandRow);
-            expandMeta = Label(Region(grow, 24, 10, 380, 28), "", UiStyle.Label, muted, TextAlignmentOptions.MidlineLeft);
-            expand = ShopButton(grow, "", 124, 52, accent, () => Trade("buy", "plots"));
+            expandMeta = Label(Region(grow, 24, 8, 460, 34), "", UiStyle.Label, muted, TextAlignmentOptions.MidlineLeft);
+            expand = ShopButton(grow, "", 136, 60, accent, () => Trade("buy", "plots"));
 
-            Section("Sell harvest");
+            Section("Sell your crops");
             for (int i = 0; i < n; i++)
             {
                 string id = SeedKind.All[i].id;
-                RectTransform row = Card(shop, 60, crop[i % crop.Length]);
-                Icon(row, id, 18, 8, 44);
-                basketRows[i] = Label(Region(row, 80, 0, 250, 60), "", UiStyle.Body, paper, TextAlignmentOptions.MidlineLeft);
-                sellAll[i] = ShopButton(row, "All", 122, 44, Color.clear, () => Trade("sell", id));
-                sell[i] = ShopButton(row, "Sell 1", 104, 44, Color.clear, () => Trade("sellone", id));
-                sell[i].GetComponent<RectTransform>().anchoredPosition = new Vector2(-144, 0);
+                RectTransform row = Card(shop, 64, crop[i % crop.Length]);
+                Icon(row, id, 20, 8, 48);
+                basketRows[i] = Label(Region(row, 84, 0, 250, 64), "", UiStyle.Body, paper, TextAlignmentOptions.MidlineLeft);
+                sellAll[i] = ShopButton(row, "Sell all", 176, 48, accent, () => Trade("sell", id));
+                sell[i] = ShopButton(row, "Sell 1", 112, 48, Color.clear, () => Trade("sellone", id));
+                sell[i].GetComponent<RectTransform>().anchoredPosition = new Vector2(-200, 0);
             }
             RectTransform foot = Line(shop, 50);
-            ShopButton(foot, "Close (Esc)", 170, 46, Color.clear, () => mission.SetShopOpen(false));
+            ShopButton(foot, "Close (Esc)", 196, 48, Color.clear, () => mission.SetShopOpen(false));
             shop.gameObject.SetActive(false);
         }
 
@@ -288,7 +289,7 @@ namespace MarsSurvival.UI
 
         /// <summary>
         /// Runs a shop action and shows what changed as text that rises off the clicked button and fades:
-        /// "+1 LETTUCE SEED  −10 CR" on a buy, "+15 CR" on a sale; a refused click shows the reason in red.
+        /// "+1 lettuce seed   −10 coins" on a buy, "+15 coins" on a sale; a refused click shows the reason in red.
         /// </summary>
         private void Trade(string action, string id)
         {
@@ -297,12 +298,12 @@ namespace MarsSurvival.UI
             mission.Execute(action, id);
             int spent = credits - s.credits;
             SeedKind seed = SeedKind.Find(id);
-            string kind = seed == null ? "" : seed.name.ToUpperInvariant();
+            string kind = seed == null ? "" : seed.name.ToLowerInvariant();
             string info = "<color=#" + ColorUtility.ToHtmlStringRGB(UiTheme.Info) + ">", cr = "<color=#" + ColorUtility.ToHtmlStringRGB(UiTheme.Accent) + ">";
             string text;
-            if (Total(s.seeds) > seeds) text = info + "+1 " + kind + " seed</color>   " + cr + "−" + spent + " CR</color>";
-            else if (s.unlockedPlots > plots) text = info + "+" + (s.unlockedPlots - plots) + " plots</color>   " + cr + "−" + spent + " CR</color>";
-            else if (spent < 0) text = cr + "+" + (-spent) + " CR</color>";
+            if (Total(s.seeds) > seeds) text = info + "+1 " + kind + " seed</color>   " + cr + "−" + spent + " coins</color>";
+            else if (s.unlockedPlots > plots) text = info + "+" + (s.unlockedPlots - plots) + " spots</color>   " + cr + "−" + spent + " coins</color>";
+            else if (spent < 0) text = cr + "+" + (-spent) + " coins</color>";
             else text = "<color=#" + ColorUtility.ToHtmlStringRGB(danger) + ">" + mission.Notice + "</color>";
             // Rises off the button that was clicked (the selected one), over everything in the shop.
             GameObject clicked = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
@@ -312,8 +313,8 @@ namespace MarsSurvival.UI
             holder.sizeDelta = new Vector2(440, 30);
             holder.position = button.position;
             Vector2 from = holder.anchoredPosition + new Vector2(-150f, 30f);
-            TMP_Text pop = Label(holder, text, 22, paper, TextAlignmentOptions.Center);
-            UiStyle.Caps(pop, 2f);
+            TMP_Text pop = Label(holder, text, 28, paper, TextAlignmentOptions.Center);
+            pop.font = UiTypeface.Strong; pop.overflowMode = TextOverflowModes.Overflow;
             UiStyle.Readable(pop);
             pops.Add(new Pop { text = pop, born = Time.unscaledTime, from = from });
             AnimatePops();
@@ -336,8 +337,8 @@ namespace MarsSurvival.UI
         /// <summary>A section name above a group of cards.</summary>
         private void Section(string name)
         {
-            TMP_Text label = Label(Region(Line(shop, 34), 0, 0, 400, 30), name, UiStyle.Label, muted, TextAlignmentOptions.BottomLeft);
-            UiStyle.Caps(label, 4f);
+            TMP_Text label = Label(Region(Line(shop, 34), 0, 0, 400, 32), name, UiStyle.Body, UiTheme.Info, TextAlignmentOptions.BottomLeft);
+            label.font = UiTypeface.Strong;
         }
 
         /// <summary>A card in the list: a faint plate with a coloured stripe down its left edge.</summary>
@@ -346,7 +347,7 @@ namespace MarsSurvival.UI
             RectTransform row = Line(parent, height);
             FacetedImage face = row.gameObject.AddComponent<FacetedImage>();
             face.KeepAlpha = true; face.color = WithAlpha(UiTheme.SteelLight, 0.07f); face.raycastTarget = false;
-            Fill(Region(row, 0, 0, 4, height - 12), stripe);
+            Round(Region(row, 6, 12, 6, height - 24), stripe);
             return row;
         }
 
@@ -359,7 +360,7 @@ namespace MarsSurvival.UI
             button.GetComponentInChildren<TMP_Text>().color = on ? (ghost ? UiTheme.Accent : ink) : WithAlpha(paper, 0.5f);
         }
 
-        private static string Duration(double seconds) { return seconds < 60 ? seconds + " s" : (seconds / 60) + " min"; }
+        private static string Duration(double seconds) { return seconds < 60 ? seconds + " sec" : (seconds / 60) + " min"; }
 
         /// <summary>A full-width row of the shop list.</summary>
         private RectTransform Line(Transform parent, float height)
@@ -411,56 +412,53 @@ namespace MarsSurvival.UI
         {
             MissionState s = mission.Simulation.State;
             AstronautState a = s.astronaut;
-            int sol = (int)(s.elapsedSeconds / MissionSettings.SolSeconds) + 1;
+            int sols = (int)(s.elapsedSeconds / MissionSettings.SolSeconds) + 1;
             double hour = mission.Environment.localHour;
             float now = Time.unscaledTime, dt = Time.unscaledDeltaTime;
             bool all = Input.GetKey(KeyCode.Tab);
             Fit();
-            this.sol.text = "Sol " + sol.ToString("00");
-            clock.text = ((int)hour).ToString("00") + ":" + ((int)(hour % 1 * 60)).ToString("00");
-            if (hintsUntil < 0f) hintsUntil = now + 14f;
+            goal.gameObject.SetActive(!mission.Simulation.Asleep);
+            goal.Show(mission.Goals, mission.ReducedMotion);
+            day.text = "Day " + sols + "   " + ((int)hour).ToString("00") + ":" + ((int)(hour % 1 * 60)).ToString("00");
             if (seenCredits != s.credits) { if (seenCredits >= 0) detailsUntil = now + 4f; seenCredits = s.credits; }
             Ease(details, !mission.ShopOpen && (all || now < detailsUntil) ? 1f : 0f, dt);
-            Ease(hintGroup, !mission.ShopOpen && (all || now < hintsUntil) ? 1f : 0f, dt);
+            Ease(hintGroup, !mission.ShopOpen && !(HudPrefs.Scale > 1.3f && drive.gameObject.activeSelf) ? 1f : 0f, dt);
             shownCredits = UiEase.Count(shownCredits < 0f ? s.credits : shownCredits, s.credits);
-            money.text = Mathf.RoundToInt(shownCredits) + "<size=60%> CR</size>";
-            plots.text = s.unlockedPlots + " of " + MissionSettings.MaxPlots + " plots";
+            money.text = Mathf.RoundToInt(shownCredits).ToString(CultureInfo.InvariantCulture);
+            plots.text = s.unlockedPlots + " of " + MissionSettings.MaxPlots + " planting spots";
             double[] v = { a.oxygen, a.water, a.food };
             for (int i = 0; i < 3; i++)
             {
-                // A line wakes when it rises, or as it falls past each quarter; it stays awake while low.
-                if (seen[i] < 0) wake[i] = now + 8f;
-                else if (v[i] > seen[i] + 0.5 || (int)(v[i] / 25) < (int)(seen[i] / 25)) wake[i] = now + 5f;
-                if (seen[i] < 0 || v[i] > seen[i] + 0.5 || v[i] < seen[i]) seen[i] = v[i];
                 bool low = v[i] < Low;
-                attention[i] = Mathf.MoveTowards(attention[i], all || low || now < wake[i] ? 1f : 0f, dt * 3f);
-                rows[i].alpha = Mathf.Lerp(0.5f, 1f, attention[i]);
                 shownVitals[i] = UiEase.Count(shownVitals[i] < 0f ? (float)v[i] : shownVitals[i], (float)v[i]);
                 trail[i] = trail[i] < shownVitals[i] ? shownVitals[i] : Mathf.MoveTowards(trail[i], shownVitals[i], dt * 12f);
                 fills[i].anchorMax = new Vector2(Mathf.Clamp01(shownVitals[i] / 100f), 1); trails[i].anchorMax = new Vector2(Mathf.Clamp01(trail[i] / 100f), 1);
                 // A low vital breathes, faster the lower it is.
                 pulse[i] += dt * Mathf.Lerp(1.6f, 0.7f, (float)v[i] / Low);
                 Color warn = Color.Lerp(danger, WithAlpha(danger, 0.45f), mission.ReducedMotion ? 0f : 0.5f - 0.5f * Mathf.Cos(pulse[i] * Mathf.PI * 2f));
-                fillFaces[i].color = low ? warn : colors[i]; glyphs[i].Tint = low ? danger : paper;
-                values[i].text = Mathf.CeilToInt(shownVitals[i]).ToString(CultureInfo.InvariantCulture);
-                values[i].color = low ? danger : paper; values[i].alpha = attention[i];
+                fillFaces[i].color = low ? warn : colors[i]; glyphs[i].Tint = low ? danger : colors[i];
+                // Low is a mark and a colour, never the colour alone.
+                values[i].text = Mathf.CeilToInt(shownVitals[i]).ToString(CultureInfo.InvariantCulture) + (low ? "!" : "");
+                names[i].color = low ? danger : paper;
+                values[i].color = low ? danger : paper;
             }
             // Messages pass; sleeping, thirst and the rover's own warnings stay for as long as they are true.
             RefreshRover(all);
-            bool thirsty = a.water < MissionSettings.WaterLow, driven = rover != null && rover.IsDriven && !string.IsNullOrEmpty(rover.Message);
+            bool driven = rover != null && rover.IsDriven && !string.IsNullOrEmpty(rover.Message);
             string latest = mission.Notice ?? "";
             if (latest != lastNotice) { lastNotice = latest; noticeUntil = now + 3.5f + latest.Length * 0.045f; }
-            string message = mission.Simulation.Asleep ? "Sleeping until 07:00..." : driven ? rover.Message
-                : latest.Length > 0 && now < noticeUntil ? latest
-                : thirsty ? "<color=#" + ColorUtility.ToHtmlStringRGB(UiTheme.Accent) + ">Water low.</color> Drink at the pump in Resources-02." : "";
+            string message = mission.Simulation.Asleep ? "Sleeping until morning..." : driven ? rover.Message
+                : latest.Length > 0 && now < noticeUntil ? latest : "";
             if (message.Length > 0 && notice.text != message)
             {
                 notice.text = message; noticeGroup.alpha = 0f;
-                float height = notice.GetPreferredValues(message, 760, 0).y;
-                noticeShade.sizeDelta = new Vector2(Mathf.Min(1100f, notice.GetPreferredValues(message, 760, 0).x + 340f), height * 2f + 90f);
+                Vector2 words = notice.GetPreferredValues(message, noticePlate.sizeDelta.x, 0);
+                float height = noticeHeight = words.y;
+                noticeShade.sizeDelta = new Vector2(Mathf.Min(1100f, words.x + 340f), height * 2f + 90f);
                 noticeShade.anchoredPosition = new Vector2(0, 20f - height * 0.5f);
             }
             Ease(noticeGroup, message.Length > 0 && !mission.ShopOpen ? 1f : 0f, dt);
+            MessageBottom = noticeGroup.alpha > 0f ? noticeHeight - noticePlate.anchoredPosition.y : 0f;
 
             AnimatePops();
             bool open = mission.ShopOpen;
@@ -468,23 +466,23 @@ namespace MarsSurvival.UI
             if (open)
             {
                 MissionSimulation sim = mission.Simulation;
-                shopCredits.text = Mathf.RoundToInt(shownCredits) + "<size=60%> CR</size>";
+                shopCredits.text = Mathf.RoundToInt(shownCredits).ToString(CultureInfo.InvariantCulture);
                 for (int i = 0; i < SeedKind.All.Length; i++)
                 {
                     SeedKind k = SeedKind.All[i];
                     bool can = s.credits >= k.price;   // say what is missing, not only that the button is off
-                    owned[i].text = can ? "You have " + s.seeds[i] : "Need " + (k.price - s.credits) + " CR more";
+                    owned[i].text = can ? "You have " + s.seeds[i] : "Need " + (k.price - s.credits) + " more coins";
                     owned[i].color = !can ? UiTheme.Warn : s.seeds[i] > 0 ? UiTheme.Info : muted;
                     Enable(buy[i], s.credits >= k.price, UiTheme.Accent);
                     basketRows[i].text = s.basket[i] + " " + k.name.ToLowerInvariant() + "  <color=#" + ColorUtility.ToHtmlStringRGB(muted) + ">" + k.sellPrice + " each</color>";
-                    sellAll[i].GetComponentInChildren<TMP_Text>().text = s.basket[i] > 1 ? "All +" + s.basket[i] * k.sellPrice : "All";
+                    sellAll[i].GetComponentInChildren<TMP_Text>().text = s.basket[i] > 0 ? "Sell all +" + s.basket[i] * k.sellPrice : "None yet";
                     Enable(sell[i], s.basket[i] > 0, Color.clear);
-                    Enable(sellAll[i], s.basket[i] > 1, Color.clear);
+                    Enable(sellAll[i], s.basket[i] > 0, UiTheme.Accent);
                 }
-                expandRow.text = sim.CanExpand ? "Add " + MissionSettings.PlotsPerExpansion + " plots" : "Greenhouse full";
-                expandMeta.text = s.unlockedPlots + " of " + MissionSettings.MaxPlots + " plots in use";
+                expandRow.text = sim.CanExpand ? "Add " + MissionSettings.PlotsPerExpansion + " planting spots" : "Your greenhouse is full size";
+                expandMeta.text = s.unlockedPlots + " of " + MissionSettings.MaxPlots + " spots open";
                 Enable(expand, sim.CanExpand && s.credits >= sim.ExpansionPrice, UiTheme.Accent);
-                expand.GetComponentInChildren<TMP_Text>().text = sim.CanExpand ? sim.ExpansionPrice + " CR" : "—";
+                expand.GetComponentInChildren<TMP_Text>().text = sim.CanExpand ? "Buy " + sim.ExpansionPrice : "Done";
             }
 
             if (!mission.IsRunning && !ended)
@@ -495,9 +493,16 @@ namespace MarsSurvival.UI
             if (mission.IsRunning) ended = false;
         }
 
+        /// <summary>Top edge of the rover's key hints above the screen's bottom, before scaling; 0 while they are hidden.</summary>
+        public static float DriveKeysTop { get; private set; }
+        /// <summary>Lower edge of the passing message below the screen's top, before scaling; 0 while there is none.</summary>
+        public static float MessageBottom { get; private set; }
+        private float noticeHeight;
+
         /// <summary>The driving panel while at the wheel, the E prompt when standing by the rover.</summary>
         private void RefreshRover(bool all)
         {
+            DriveKeysTop = 0f;
             if (rover == null) rover = FindObjectOfType<MarsSurvival.Vehicles.MarsRover>();
             bool driving = rover != null && rover.IsDriven, near = rover != null && rover.PlayerNear;
             bool dials = driving && !MarsSurvival.Vehicles.RoverCockpit.Shown;     // in the cabin the rover's own instruments tell it
@@ -508,9 +513,10 @@ namespace MarsSurvival.UI
             wasDriving = driving;
             if (rover == null) return;
             float pct = rover.BatteryPercent;
-            if (near) rideText.text = "Drive the rover  <color=#" + ColorUtility.ToHtmlStringRGB(muted) + ">" + pct.ToString("F0") + "%" + (rover.IsCharging ? ", charging" : "") + "</color>";
+            if (near) rideText.text = "Drive the rover   <color=#" + ColorUtility.ToHtmlStringRGB(muted) + ">" + pct.ToString("F0") + "%" + (rover.IsCharging ? ", charging" : "") + "</color>";
             if (!driving) return;
             Ease(driveHintGroup, all || Time.unscaledTime < driveHintsUntil ? 1f : 0f, Time.unscaledDeltaTime);
+            if (driveHintGroup.alpha > 0f) DriveKeysTop = driveKeys.anchoredPosition.y + 48f;   // half the row and half its plate
             speed.text = Mathf.Abs(rover.SpeedKmh).ToString("F0");
             batteryValue.text = "Battery " + pct.ToString("F0") + "%";
             batteryValue.color = pct < Low ? danger : paper;
@@ -522,16 +528,31 @@ namespace MarsSurvival.UI
         }
 
         private float fitted;
-        /// <summary>The "HUD size" setting: scales the walking display about the screen's own edges.</summary>
+        /// <summary>The "Text and display size" setting: scales the walking display about the screen's own edges.</summary>
         private void Fit()
         {
-            float k = HudPrefs.Scale;
+            float k = mission.ShopOpen ? Mathf.Min(HudPrefs.Scale, 1.75f) : HudPrefs.Scale;   // beside the shop there is less room
+            purse.gameObject.SetActive(!mission.ShopOpen);   // the shop shows the coins itself
             RectTransform r = (RectTransform)gameplay.transform;
             Vector2 whole = ((RectTransform)r.parent).rect.size;
+            k = Mathf.Min(k, whole.y / 530f);   // very wide screens are short: the goal and the rover's keys need this much height
             if (Mathf.Approximately(k * whole.x, fitted)) return;
             fitted = k * whole.x;
             r.localScale = new Vector3(k, k, 1f);
             r.sizeDelta = whole * (1f / k - 1f);
+            // Very large text: the numbers stay, the bars and the clock make room for them.
+            bool tight = k > 1.3f;
+            foreach (GameObject t in tracks) t.SetActive(!tight);
+            for (int i = 0; i < 3; i++) ((RectTransform)values[i].transform.parent).anchoredPosition = new Vector2(tight ? 128 : 298, 0);
+            vitals.sizeDelta = new Vector2(tight ? 238 : VitalsWidth, 164);
+            day.gameObject.SetActive(!tight); purse.sizeDelta = new Vector2(tight ? 172 : 400, 68);
+            // Messages: top centre, or at larger text the space beside the goal card, under the coins.
+            float room = whole.x / k, from = 36f + GoalCard.Width + 16f;
+            noticePlate.anchoredPosition = k > 1f ? new Vector2((from - 36f) * 0.5f, -110) : new Vector2(0, -34);
+            noticePlate.sizeDelta = new Vector2(k > 1f ? room - 36f - from : 688f, 40);
+            drive.anchoredPosition = new Vector2(tight ? 70 : 0, 30);
+            driveKeys.anchoredPosition = new Vector2(0, k > 1f ? 220 : 190);   // above the vitals once they are wide enough to meet
+            ridePrompt.anchoredPosition = tight ? new Vector2(195, -70) : new Vector2(330, 30);   // on the screen, under the goal's marker
         }
 
         private static void Ease(CanvasGroup group, float to, float dt) { group.alpha = Mathf.MoveTowards(group.alpha, to, dt * 4f); }
@@ -573,11 +594,22 @@ namespace MarsSurvival.UI
             return t;
         }
 
-        /// <summary>Moves the region a text fills to a corner of the screen.</summary>
-        private static void Pin(TMP_Text text, Vector2 corner, Vector2 position)
+        private const float VitalsWidth = 408f;
+
+        /// <summary>A bar or mark with round ends.</summary>
+        private static FacetedImage Round(RectTransform rect, Color color)
         {
-            RectTransform r = (RectTransform)text.transform.parent;
-            r.anchorMin = r.anchorMax = r.pivot = corner; r.anchoredPosition = position;
+            var face = rect.gameObject.AddComponent<FacetedImage>();
+            face.KeepAlpha = true; face.color = color; face.raycastTarget = false;
+            return face;
+        }
+
+        /// <summary>The coin picture, centred on the row's height.</summary>
+        private static void Coin(RectTransform row, float x, float size)
+        {
+            ResourceGlyph coin = ResourceGlyph.Create(row, ResourceSymbol.Coin, size);
+            coin.Plain = true; coin.Tint = UiTheme.Accent;
+            coin.rectTransform.anchoredPosition = new Vector2(x, 0);
         }
 
         /// <summary>A bar that fills its track from the left (set anchorMax.x).</summary>
@@ -585,7 +617,7 @@ namespace MarsSurvival.UI
         {
             RectTransform r = NewRect("Bar", track);
             r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = r.offsetMax = Vector2.zero;
-            Fill(r, color);
+            Round(r, color);
             return r;
         }
 
@@ -598,10 +630,10 @@ namespace MarsSurvival.UI
             row.spacing = 12;
             for (int i = 0; i < pairs.Length; i += 2)
             {
-                UiStyle.KeyCap(holder, pairs[i], 30);
+                UiStyle.KeyCap(holder, pairs[i], 36);
                 RectTransform r = NewRect(pairs[i + 1], holder);
                 TMP_Text t = Loose(r, pairs[i + 1], UiStyle.Label, paper, TextAlignmentOptions.MidlineLeft);
-                r.sizeDelta = new Vector2(t.GetPreferredValues(pairs[i + 1]).x + 16, 30);
+                r.sizeDelta = new Vector2(t.GetPreferredValues(pairs[i + 1]).x + 16, 36);
             }
             CanvasGroup g = holder.gameObject.AddComponent<CanvasGroup>();
             g.alpha = 0f;
@@ -637,8 +669,7 @@ namespace MarsSurvival.UI
             label.fontSize = size;
             label.color = color;
             label.alignment = align;
-            label.enableWordWrapping = false;
-            label.overflowMode = TextOverflowModes.Ellipsis;
+            UiStyle.OneLine(label, size);
             label.raycastTarget = false;
             return label;
         }

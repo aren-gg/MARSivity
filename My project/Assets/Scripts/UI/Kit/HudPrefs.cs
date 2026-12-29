@@ -3,10 +3,10 @@ using UnityEngine;
 
 namespace MarsTrainer.UI
 {
-    /// <summary>The saved size of the walking HUD (vitals, sol block, location, warnings, plan and minimap), 80-130%. Stored in PlayerPrefs.</summary>
+    /// <summary>The saved size of everything on the walking screen, text included, 80-200%. Stored in PlayerPrefs.</summary>
     public static class HudPrefs
     {
-        public const float Min = 0.8f, Max = 1.3f, Step = 0.1f;
+        public const float Min = 0.8f, Max = 2f, Step = 0.1f;
         private const string Key = "hud.scale";
         private static bool loaded;
         private static float scale = 1f;

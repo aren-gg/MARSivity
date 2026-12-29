@@ -812,7 +812,7 @@ namespace MarsSurvival.Tools
             Material lens = MarsLowPoly.Material(Paint.PalePink);
             for (int i = 0; i < lensOn.Length; i++)
             {
-                if (lensOn[i] == lens) lensOn[i] = glow;
+                if (lensOn[i] == lens || (lensOn[i] != null && lensOn[i].name.Contains("Lens"))) lensOn[i] = glow;
             }
         }
 

@@ -168,7 +168,7 @@ namespace MarsSurvival.Tools
         protected static ToolAction Unavailable()
         {
             if (S == null || !M.IsRunning) return ToolAction.No("Start a mission first");
-            if (M.Context.station != "greenhouse") return ToolAction.No("Use it on the greenhouse beds");
+            if (M.Context.station != "greenhouse") return ToolAction.No("Use this in the greenhouse");
             return null;
         }
 
@@ -182,7 +182,7 @@ namespace MarsSurvival.Tools
     public sealed class WorkLamp : MarsTool
     {
         // A torch: the lens is at OBJ +Y, the switch on OBJ +X (Unity -X) faces up.
-        public WorkLamp() : base("work_lamp", "Work Lamp", "A bright light for nights and dust storms. It clips to your helmet when you switch tools.",
+        public WorkLamp() : base("work_lamp", "Lamp", "Click to light up dark places. It stays on when you switch tools.",
             ToolPose.Point, Vector3.up, Vector3.left, new Vector3(0f, 0.1f, 0f)) { }
 
         public override ToolAction Plan(ToolTarget target)
@@ -200,7 +200,7 @@ namespace MarsSurvival.Tools
         private int seed;
 
         // The blade is at the -Y end, the D-handle at +Y.
-        public RegolithShovel() : base("regolith_shovel", "Shovel", "Sow a seed in an empty greenhouse plot. R picks which seed.",
+        public RegolithShovel() : base("regolith_shovel", "Shovel", "Click an empty spot to plant a seed.",
             ToolPose.Pole, Vector3.down, Vector3.forward, new Vector3(0f, 0.925f, 0f))
         {
             // Right fist round the bar of the D-handle, left hand under the shaft.
@@ -216,17 +216,17 @@ namespace MarsSurvival.Tools
             ToolAction busy = Unavailable();
             if (busy != null) return busy;
             MarsTaskTarget spot = Aimed(target, MarsTaskTarget.Kind.Plant);
-            if (spot == null) return ToolAction.No("Aim at an empty plot in a bed");
-            if (!Sim.Unlocked(spot.index)) return ToolAction.No("Locked plot. Buy more plots at the seed shop");
+            if (spot == null) return ToolAction.No("Point at an empty spot");
+            if (!Sim.Unlocked(spot.index)) return ToolAction.No("Locked. Buy more spots at the seed shop");
             PlotState plot = Sim.Plot(spot.index);
-            if (plot.Ripe) return ToolAction.No("Ripe! Pick it with E");
-            if (plot.seed != "") return ToolAction.No("Growing. Water it with the Sprayer");
+            if (plot.Ripe) return ToolAction.No("Ready! Press E to pick it");
+            if (plot.seed != "") return ToolAction.No("Already planted. Use the sprayer to water it");
             // Out of the chosen seed: fall back to the next kind you have.
             for (int i = 0; i < SeedKind.All.Length && S.seeds[seed] <= 0; i++) seed = (seed + 1) % SeedKind.All.Length;
             SeedKind kind = SeedKind.All[seed];
-            if (S.seeds[seed] <= 0) return ToolAction.No("No seeds. Buy some at the seed shop");
+            if (S.seeds[seed] <= 0) return ToolAction.No("You have no seeds. Buy some at the seed shop");
             string id = spot.index.ToString(CultureInfo.InvariantCulture);
-            return ToolAction.Do("sow " + kind.name.ToLowerInvariant(), 0.45f, "sow/" + id, () =>
+            return ToolAction.Do("plant " + kind.name.ToLowerInvariant(), 0.45f, "sow/" + id, () =>
             {
                 Belt.Debris(Belt.Target, Paint.Terracotta, 8);
                 M.Execute("plant", kind.id + ":" + id);
@@ -249,7 +249,7 @@ namespace MarsSurvival.Tools
     public sealed class HydroSprayer : MarsTool
     {
         // Watering can: the spout points along OBJ +X (Unity -X).
-        public HydroSprayer() : base("hydro_sprayer", "Sprayer", "Water a sown plot: it grows until ripe (lettuce 30 s, tomato 1 min, watermelon 2 min).",
+        public HydroSprayer() : base("hydro_sprayer", "Sprayer", "Click a dry plant to water it.",
             ToolPose.Upright, Vector3.left, Vector3.up, new Vector3(0f, 0.38f, 0f))
         {
             // Carried by the handle on top, which runs from back to spout.
@@ -265,12 +265,12 @@ namespace MarsSurvival.Tools
             ToolAction busy = Unavailable();
             if (busy != null) return busy;
             MarsTaskTarget spot = Aimed(target, MarsTaskTarget.Kind.Plant);
-            if (spot == null) return ToolAction.No("Aim at a growing plot");
+            if (spot == null) return ToolAction.No("Point at a plant");
             PlotState plot = Sim.Plot(spot.index);
-            if (plot == null || plot.seed == "") return ToolAction.No("Sow it with the Shovel first");
-            if (plot.Ripe) return ToolAction.No("Ripe! Pick it with E");
-            if (plot.wetUntil - S.elapsedSeconds > MissionSettings.SolSeconds * 0.5) return ToolAction.No("Moist enough for now");
-            return Command("water this plot", 0.8f, "water", spot.index.ToString(CultureInfo.InvariantCulture));
+            if (plot == null || plot.seed == "") return ToolAction.No("Plant a seed here first");
+            if (plot.Ripe) return ToolAction.No("Ready! Press E to pick it");
+            if (plot.wetUntil > S.elapsedSeconds) return ToolAction.No("Already watered. Let it grow");
+            return Command("water this plant", 0.8f, "water", spot.index.ToString(CultureInfo.InvariantCulture));
         }
 
         public override string Readout(ToolTarget target)
@@ -279,7 +279,7 @@ namespace MarsSurvival.Tools
             PlotState plot = spot == null || Sim == null ? null : Sim.Plot(spot.index);
             if (plot == null || plot.seed == "") return null;
             bool wet = plot.wetUntil > S.elapsedSeconds;
-            return SeedKind.Find(plot.seed).name + " " + Mathf.RoundToInt((float)plot.growth * 100f) + "%" + (plot.Ripe ? ", ripe" : wet ? ", moist" : ", DRY");
+            return SeedKind.Find(plot.seed).name + " " + Mathf.RoundToInt((float)plot.growth * 100f) + "%" + (plot.Ripe ? ", ready!" : wet ? ", growing" : ", needs water");
         }
     }
 
@@ -292,7 +292,7 @@ namespace MarsSurvival.Tools
         public readonly int Kind;
 
         public CropItem(int kind) : base("crop_" + SeedKind.All[kind].id, SeedKind.All[kind].name,
-            "Click to eat one: +" + SeedKind.All[kind].food + " food. Sell the rest at the seed shop.",
+            "Click to eat it, or sell it at the seed shop.",
             ToolPose.Upright, Vector3.forward, Vector3.up, Vector3.zero)
         {
             Kind = kind;
@@ -303,7 +303,7 @@ namespace MarsSurvival.Tools
         public override ToolAction Plan(ToolTarget target)
         {
             if (S == null || !M.IsRunning) return ToolAction.No("Start a mission first");
-            if (S.astronaut.food > 95) return ToolAction.No("You are not hungry");
+            if (S.astronaut.food > 95) return ToolAction.No("You are not hungry yet");
             return Command("eat the " + Seed.name.ToLowerInvariant(), 0.6f, "eat", Seed.id);
         }
 

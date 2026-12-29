@@ -10,7 +10,7 @@ namespace MarsTrainer.UI
 {
     /// <summary>
     /// The pause menu: the frozen view goes soft behind dark glass, a short list of choices stands on the left and
-    /// the chosen page (settings or controls) on the right. Every setting is one line: its name, then its value
+    /// the chosen page (goals, settings or controls) on the right. Every setting is one line: its name, then its value
     /// between two steps. Arrow keys and Enter work as well as the mouse.
     /// </summary>
     public sealed class PauseMenu : MonoBehaviour
@@ -22,11 +22,11 @@ namespace MarsTrainer.UI
         private readonly List<Image> marks = new List<Image>();
         private readonly List<Action> refresh = new List<Action>();
         private int page;
-        private TMP_Text[] texts;
-        private float[] sizes;
-        private static bool large;
+        private readonly List<TMP_Text> goalNames = new List<TMP_Text>(), goalStates = new List<TMP_Text>();
 
         public Action Closed { get; set; }
+        /// <summary>The goals in order, and whether each is done.</summary>
+        public Func<List<KeyValuePair<string, bool>>> Goals { get; set; }
         public Action Save { get; set; }
         public Action Load { get; set; }
 
@@ -62,16 +62,18 @@ namespace MarsTrainer.UI
             UiStyle.Caps(title, 10f);
 
             view.resume = view.Choice(body, "Resume", 0, view.Close, -1);
-            view.Choice(body, "Settings", 1, () => view.Show(0), 0);
+            view.Choice(body, "My goals", 1, () => view.Show(0), 0);
             view.Choice(body, "Controls", 2, () => view.Show(1), 1);
-            view.Choice(body, "Save game", 3, () => { view.Save?.Invoke(); view.Close(); }, -1);
-            view.Choice(body, "Load last save", 4, () => { view.Load?.Invoke(); view.Close(); }, -1);
+            view.Choice(body, "Settings", 3, () => view.Show(2), 2);
+            view.Choice(body, "Save game", 4, () => { view.Save?.Invoke(); view.Close(); }, -1);
+            view.Choice(body, "Load last save", 5, () => { view.Load?.Invoke(); view.Close(); }, -1);
 
             RectTransform rule = At(StatBar.Frame(body, "Rule", 0, 0, 0, 0), 610, 170, 2, 740);
             var line = rule.gameObject.AddComponent<Image>(); line.color = UiTheme.WithAlpha(UiTheme.SteelLight, 0.25f); line.raycastTarget = false;
 
-            view.pages.Add(view.Settings(body));
+            view.pages.Add(view.GoalList(body));
             view.pages.Add(Controls(body));
+            view.pages.Add(view.Settings(body));
             view.Show(0);
             panel.gameObject.SetActive(false);
             return view;
@@ -103,16 +105,18 @@ namespace MarsTrainer.UI
             return b;
         }
 
-        /// <summary>One line of the list on the left. An amber mark stands by the page that is open.</summary>
+        /// <summary>One line of the list on the left. The page that is open is on solid amber.</summary>
         private Button Choice(Transform parent, string label, int index, Action act, int opens)
         {
-            RectTransform rect = At(StatBar.Frame(parent, label, 0, 0, 0, 0), 136, 270 + index * 66, 420, 58);
+            RectTransform rect = At(StatBar.Frame(parent, label, 0, 0, 0, 0), 136, 270 + index * 74, 420, 64);
             Button b = Press(rect, act);
             ColorBlock c = b.colors; c.normalColor = new Color(1, 1, 1, 0f); c.highlightedColor = c.selectedColor = Color.white; b.colors = c;
-            TMP_Text t = Text(rect, label, UiStyle.Heading, UiTheme.Text, 24, 0, 380, 58);
+            TMP_Text t = Text(rect, label, UiStyle.Heading, UiTheme.Text, 28, 0, 380, 64);
             UiStyle.Titled(t);
-            Image mark = At(StatBar.Frame(rect, "Mark", 0, 0, 0, 0), 0, 12, 4, 34).gameObject.AddComponent<Image>();
-            mark.color = UiTheme.Accent; mark.raycastTarget = false; mark.enabled = false;
+            // The open page's choice stands on solid amber: one look says where you are.
+            var mark = At(StatBar.Frame(rect, "Mark", 0, 0, 0, 0), 0, 0, 420, 64).gameObject.AddComponent<FacetedImage>();
+            mark.KeepAlpha = true; mark.color = UiTheme.Accent; mark.raycastTarget = false; mark.enabled = false;
+            mark.transform.SetAsFirstSibling();
             if (opens >= 0) { tabs.Add(t); marks.Add(mark); }
             return b;
         }
@@ -124,7 +128,7 @@ namespace MarsTrainer.UI
             {
                 pages[i].SetActive(i == page);
                 marks[i].enabled = i == page;
-                tabs[i].color = i == page ? UiTheme.Accent : UiTheme.Text;
+                tabs[i].color = i == page ? UiTheme.Ink : UiTheme.Text;
             }
         }
 
@@ -135,12 +139,11 @@ namespace MarsTrainer.UI
             RectTransform area = At(StatBar.Frame(parent, "Settings", 0, 0, 0, 0), 690, 150, 1070, 780);
             int n = 0;
             Head(area, "Display", ref n);
-            Row(area, "HUD size", ref n, () => HudPrefs.Text, s => HudPrefs.Scale += s * HudPrefs.Step);
-            Row(area, "Text size", ref n, () => large ? "Large" : "Standard", s => SetLargeText(!large));
+            Row(area, "Text and display size", ref n, () => HudPrefs.Text, s => HudPrefs.Scale += s * HudPrefs.Step);
             Row(area, "Motion blur", ref n, () => CameraPrefs.MotionBlur ? "On" : "Off", s => CameraPrefs.MotionBlur = !CameraPrefs.MotionBlur);
-            Row(area, "Camera sway and shake", ref n, () => CameraPrefs.Effects ? "On" : "Off", s => CameraPrefs.Effects = !CameraPrefs.Effects);
-            Head(area, "Camera control", ref n);
-            Row(area, "Look sensitivity", ref n, () => CameraPrefs.SensitivityText, s => CameraPrefs.Sensitivity += s * CameraPrefs.SensitivityStep);
+            Row(area, "Camera shake", ref n, () => CameraPrefs.Effects ? "On" : "Off", s => CameraPrefs.Effects = !CameraPrefs.Effects);
+            Head(area, "Mouse", ref n);
+            Row(area, "Look speed", ref n, () => CameraPrefs.SensitivityText, s => CameraPrefs.Sensitivity += s * CameraPrefs.SensitivityStep);
             Head(area, "Sound", ref n);
             Row(area, "Volume", ref n, () => Mathf.RoundToInt(AudioListener.volume * 100f) + "%", s => AudioListener.volume = Mathf.Clamp01(Mathf.Round((AudioListener.volume + s * 0.1f) * 10f) / 10f));
             return area.gameObject;
@@ -151,7 +154,7 @@ namespace MarsTrainer.UI
         private static void Head(Transform area, string name, ref int n)
         {
             TMP_Text t = Text(area, name, UiStyle.Label, UiTheme.Info, 0, Down(n) + 24, 500, 34);
-            UiStyle.Caps(t, 5f);
+            t.font = UiTypeface.Strong;
             n++;
         }
 
@@ -175,34 +178,43 @@ namespace MarsTrainer.UI
             n++;
         }
 
+        private GameObject GoalList(Transform parent)
+        {
+            RectTransform area = At(StatBar.Frame(parent, "Goals", 0, 0, 0, 0), 690, 150, 1070, 780);
+            refresh.Add(() =>
+            {
+                if (Goals == null) return;
+                List<KeyValuePair<string, bool>> list = Goals();
+                bool next = true;   // the first one not done is the goal now
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (i == goalNames.Count)
+                    {
+                        goalStates.Add(Text(area, "", UiStyle.Label, UiTheme.Text, 0, 20 + i * 62, 110, 46));
+                        goalNames.Add(Text(area, "", UiStyle.Lead, UiTheme.Text, 130, 20 + i * 62, 900, 46));
+                    }
+                    bool done = list[i].Value, now = !done && next;
+                    if (now) next = false;
+                    goalNames[i].text = list[i].Key; goalStates[i].text = done ? "Done" : now ? "Now" : "Later";
+                    goalStates[i].color = done ? UiTheme.Safe : now ? UiTheme.Accent : UiTheme.Dim;
+                    goalNames[i].color = done || now ? UiTheme.Text : UiTheme.Dim;
+                    goalNames[i].font = now ? UiTypeface.Strong : UiTypeface.Font;
+                }
+            });
+            return area.gameObject;
+        }
+
         private static GameObject Controls(Transform parent)
         {
             RectTransform area = At(StatBar.Frame(parent, "Controls", 0, 0, 0, 0), 690, 150, 1070, 780);
             string[,] list = ControlGuide.Exploration;
             for (int i = 0; i < list.GetLength(0); i++)
             {
-                RectTransform cap = UiStyle.KeyCap(area, list[i, 0], 38f);
-                At(cap, 0, 24 + i * 60, cap.sizeDelta.x, 38);
-                Text(area, list[i, 1], UiStyle.Lead, UiTheme.Text, 290, 24 + i * 60, 760, 38);
+                RectTransform cap = UiStyle.KeyCap(area, list[i, 0], 44f);
+                At(cap, 0, 24 + i * 68, cap.sizeDelta.x, 44);
+                Text(area, list[i, 1], UiStyle.Lead, UiTheme.Text, 320, 24 + i * 68, 740, 44);
             }
             return area.gameObject;
         }
-
-        /// <summary>Makes the reading text of the whole interface a fifth larger (headings are large enough already).</summary>
-        private void SetLargeText(bool value)
-        {
-            if (texts == null)
-            {
-                texts = transform.root.GetComponentsInChildren<TMP_Text>(true);
-                sizes = new float[texts.Length];
-                for (int i = 0; i < texts.Length; i++) sizes[i] = texts[i].fontSize;
-            }
-            large = value;
-            for (int i = 0; i < texts.Length; i++)
-                if (texts[i] != null) texts[i].fontSize = sizes[i] * (large && sizes[i] < UiStyle.Heading ? GameConstants.SettingsLargeTextScale : 1f);
-        }
-
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { large = false; }
     }
 }

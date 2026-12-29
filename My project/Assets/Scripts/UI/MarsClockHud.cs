@@ -6,7 +6,7 @@ using UnityEngine;
 namespace MarsSurvival.UI
 {
     /// <summary>
-    /// Info tab in the top-right corner: the sol, the local time of day, the season, the
+    /// Info tab in the top-right corner: the day, the local time of day, the season, the
     /// matching Earth date, and the current and next weather event with where each came from.
     /// </summary>
     public sealed class MarsClockHud : MonoBehaviour
@@ -35,7 +35,7 @@ namespace MarsSurvival.UI
 
             MarsTime.State now = cycle.Now;
             builder.Length = 0;
-            builder.Append("Sol ").Append(now.localSol.ToString("N0"))
+            builder.Append("Day ").Append(now.localSol.ToString("N0"))
                 .Append("    Mars Year ").Append(now.marsYear).Append('\n');
             builder.Append(MarsTime.FormatClock(now.localMeanSolarTimeHours)).Append(" LMST    ")
                 .Append(PartOfDay(now)).Append('\n');
@@ -84,7 +84,7 @@ namespace MarsSurvival.UI
 
         private static string Duration(double marsHours)
         {
-            if (marsHours >= 48.0) return (marsHours / 24.0).ToString("F0") + " sols";
+            if (marsHours >= 48.0) return (marsHours / 24.0).ToString("F0") + " days";
             if (marsHours >= 1.0) return marsHours.ToString("F0") + " h";
             return (marsHours * 60.0).ToString("F0") + " min";
         }

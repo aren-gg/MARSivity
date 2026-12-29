@@ -12,10 +12,10 @@ namespace MarsTrainer.UI
     public static class UiStyle
     {
         // The type scale (reference pixels at 1920x1080). Nothing on screen is smaller than Label.
-        public const float Label = 18f;     // tracked-capital labels, small print
-        public const float Body = 20f;      // running text
-        public const float Lead = 23f;      // messages, prompts, buttons
-        public const float Heading = 28f;   // headings
+        public const float Label = 22f;     // labels, small print
+        public const float Body = 26f;      // running text
+        public const float Lead = 28f;      // messages, prompts, buttons
+        public const float Heading = 32f;   // headings
         public const float Title = 54f;     // window titles
         public const float Display = 68f;   // the hero readout
 
@@ -30,6 +30,13 @@ namespace MarsTrainer.UI
             text.rectTransform.anchorMax = Vector2.one;
             cap.sizeDelta = new Vector2(Mathf.Max(height, text.GetPreferredValues(key).x + height * 0.6f), height);
             return cap;
+        }
+
+        /// <summary>One line of text that shrinks (to Label size at the smallest) before it would be cut off.</summary>
+        public static void OneLine(TMP_Text text, float size)
+        {
+            text.fontSize = size; text.enableWordWrapping = false; text.overflowMode = TextOverflowModes.Overflow;
+            text.enableAutoSizing = size > Label; text.fontSizeMax = size; text.fontSizeMin = Mathf.Min(Label, size);
         }
 
         /// <summary>Changing a text's font drops its outline, so only change it when it is another font.</summary>

@@ -23,7 +23,7 @@ Shader "Mars/Surface"
         _Parallax("Takes the rover's dirt", Range(0, 1)) = 0
 
         [HideInInspector] _Cutoff("", Float) = 0.5
-        [HideInInspector] _SpecColor("Baked shading in uv, pattern, worn edges", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _SpecColor("Baked shading in uv, pattern, worn edges, pattern sticks to it", Vector) = (0, 0, 0, 0)
         [HideInInspector] _BumpMap("", 2D) = "bump" {}
         [HideInInspector] _MetallicGlossMap("", 2D) = "white" {}
         [HideInInspector] _OcclusionStrength("", Float) = 1
@@ -136,6 +136,26 @@ Shader "Mars/Surface"
                 {
                     float ring = Noise(p * float3(26, 26, 2.2)); s.albedo *= 0.78 + 0.36 * ring; s.smoothness *= 0.8 + 0.3 * ring;
                 }
+                else if (kind == 7)  // growing soil: crumbs of many sizes, damp in the hollows
+                {
+                    float crumb = Noise(p * 150), clod = Noise(p * 55); float t = saturate(1.5 - away / 3);
+                    push = ((Noise3(p * 150) - 0.5) * 0.55 * t + (Noise3(p * 55) - 0.5) * 0.6 * mid);
+                    s.albedo *= (0.62 + 0.5 * clod) * (0.75 + 0.5 * crumb) * (0.85 + 0.3 * cloud);
+                    s.smoothness *= 0.35 + 0.9 * smoothstep(0.65, 0.25, clod);
+                }
+                else if (kind == 8 || kind == 9)  // sawn timber, oiled: grain along the room, or upright
+                {
+                    float3 g = kind == 8 ? p.yzx : p.xzy;      // z runs with the grain
+                    float wander = Noise(g * float3(5, 5, 0.9)) * 2.4; float ring = 0.5 + 0.5 * sin((g.x + g.y) * 95 + wander * 6.2832 );
+                    float fibre = Noise(g * float3(210, 210, 7)), tone = Noise(g * float3(3, 3, 0.4)); float t = saturate(1.6 - away / 5);
+                    s.albedo *= (0.86 + 0.2 * tone) * lerp(1, 0.80 + 0.26 * ring, 0.75 * mid) * lerp(1, 0.86 + 0.26 * fibre, t);
+                    s.smoothness *= 0.75 + 0.35 * ring; push = (Noise3(g * float3(210, 210, 7)) - 0.5) * 0.10 * t;
+                }
+                else if (kind == 10)  // bare steel: brushed, a little stained
+                {
+                    float brush = Noise(p * float3(240, 8, 240)); float t = saturate(1.5 - away / 3);
+                    s.albedo *= 0.88 + 0.14 * cloud; s.smoothness *= (0.78 + 0.3 * cloud) * lerp(1, 0.85 + 0.3 * brush, t); push = (brush - 0.5) * a.yzx * 0.05 * t;
+                }
                 return push;
             }
 
@@ -151,12 +171,15 @@ Shader "Mars/Surface"
                 UNITY_BRANCH if (_SpecColor.r > 0)      // the base's modules
                 {
                     float open = saturate(input.uv.x), edge = input.uv.y; int kind = (int)(_SpecColor.g + 0.5);
-                    float3 inBase = mul(_MarsToBase, float4(i.positionWS, 1)).xyz, level = mul((float3x3)_MarsToBase, n);
+                    // Carried things (w) keep their pattern on them; the building's runs through every part of it.
+                    float3 inBase, level; bool own = _SpecColor.a > 0;
+                    if (own) { inBase = TransformWorldToObject(i.positionWS) * length(UNITY_MATRIX_M._m00_m10_m20); level = TransformWorldToObjectDir(n); }
+                    else { inBase = mul(_MarsToBase, float4(i.positionWS, 1)).xyz; level = mul((float3x3)_MarsToBase, n); }
                     float away = distance(i.positionWS, _WorldSpaceCameraPos);
                     UNITY_BRANCH if (kind > 0 && away < 60)
                     {
                         if (kind == 5) { s.albedo = MarsGroundVary(float3(0.36, 0.145, 0.105), i.positionWS, float3(0, 1, 0)) * (0.8 + 0.4 * Noise(inBase * 9)); }
-                        else { float3 push = Pattern(kind, inBase, level, away, s); n = normalize(n + mul(push, (float3x3)_MarsToBase)); i.normalWS = n; }
+                        else { float3 push = Pattern(kind, inBase, level, away, s); n = normalize(n + (own ? mul((float3x3)UNITY_MATRIX_M, push) : mul(push, (float3x3)_MarsToBase))); i.normalWS = n; }
                     }
                     // Corners gather grime as well as shade; outer edges are rubbed down to the metal in places.
                     s.occlusion *= lerp(0.25, 1, open); s.albedo *= lerp(float3(0.70, 0.66, 0.62), 1, smoothstep(0, 0.75, open));

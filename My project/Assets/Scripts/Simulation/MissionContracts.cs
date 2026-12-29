@@ -4,6 +4,8 @@ using System.Collections.Generic;
 namespace MarsSurvival.Simulation
 {
     public enum MissionPhase { Ready, Running, Lost }
+    /// <summary>What the astronaut has done, counted for the goals (<see cref="MissionState.done"/>). Drive counts metres.</summary>
+    public enum Deed { Plant, Water, Pick, Sell, BuySeed, Drink, Drive, Sleep }
     public enum PlayerZone { Outdoors, Habitat, Shelter, Airlock }
 
     public static class MissionSettings
@@ -78,6 +80,9 @@ namespace MarsSurvival.Simulation
         public double playerX, playerY, playerZ, playerYaw;
         /// <summary>Outpost tool copies the astronaut is carrying (see MarsBaseTool.key).</summary>
         public List<string> carriedTools = new List<string>();
+        /// <summary>How often each <see cref="Deed"/> has been done, and which goal the player is on.</summary>
+        public int[] done = new int[8];
+        public int goal;
         public string endingReason = "";
         /// <summary>Mission time the astronaut sleeps until (0 when awake).</summary>
         public double sleepUntil;

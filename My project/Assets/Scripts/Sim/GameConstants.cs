@@ -2,7 +2,6 @@ namespace MarsTrainer.Sim
 {
     public static class GameConstants
     {
-        public const float SettingsLargeTextScale = 1.2f;
         public const float SettingsVolumeStep = 0.5f;
         public const int UiBadgeSegments = 12;
         public const float UiBadgeDiameter = 48;
@@ -23,8 +22,8 @@ namespace MarsTrainer.Sim
         public const float UiWidth = 1920;
         public const float UiHeight = 1080;
         public const float UiGap = 12;
-        public const float UiBody = 22;   // Chakra Petch is wider than the old condensed face
-        public const float UiHeading = 30;
+        public const float UiBody = 26;   // Chakra Petch is wider than the old condensed face
+        public const float UiHeading = 32;
         public const float UiTitle = 44;
         public const float UiLine = 40;
         public const float UiTextLineSpacing = 4;

@@ -426,7 +426,7 @@ namespace MarsSurvival.UI
             title.outlineColor = new Color32(21, 24, 28, 140);
             Place(title.rectTransform, ref y, 900f, 130f, 60f, index++);
 
-            RectTransform start = MakeButton(column, "Start mission", ButtonStyle.Primary, StartMission);
+            RectTransform start = MakeButton(column, "Play", ButtonStyle.Primary, StartMission);
             Place(start, ref y, 420f, 64f, 6f, index++);
             RectTransform how = MakeButton(column, "How to play", ButtonStyle.Secondary, () => Show(help));
             Place(how, ref y, 420f, 64f, 6f, index++);
@@ -480,31 +480,27 @@ namespace MarsSurvival.UI
         private void BuildHelp(Transform root)
         {
             Color pink = MarsTrainer.UI.UiTheme.Text;
-            help = MakeOverlay(root, "How To Play", "How to play", new Vector2(860f, 960f));
+            help = MakeOverlay(root, "How To Play", "How to play", new Vector2(860f, 690f));
             RectTransform helpCard = help.card;
             help.group.gameObject.SetActive(true);    // text can only be measured while it is on
 
             string[,] rows =
             {
-                { "W A S D", "Walk around" },
+                { "W A S D", "Walk" },
                 { "Mouse", "Look around" },
-                { "Shift", "Run" },
-                { "Space", "Jump (gravity is low on Mars!)" },
-                { "1 – 3", "Shovel, sprayer, work lamp" },
-                { "Left click", "Use the tool" },
-                { "R", "Shovel: choose the seed" },
-                { "E", "Pick up a tool, shop, pick, eat, drink, sleep" },
-                { "P", "Pause or resume" },
-                { "Esc", "Menu: pause, controls, sound" },
-                { "F5 / F9", "Save / load" },
+                { "E", "Pick up, open and use things" },
+                { "Click", "Use the tool in your hand" },
+                { "Esc", "Menu and help" },
             };
+            TMP_Text promise = NewText(helpCard, "Follow the goal at the top left. It shows you each step.", 26, MarsTrainer.UI.UiTheme.Accent, FontStyle.Normal, TextAnchor.MiddleLeft);
+            TopLeft(promise.rectTransform, new Vector2(64f, -128f), new Vector2(740f, 46f));
             for (int i = 0; i < rows.GetLength(0); i++)
             {
-                float rowY = -136f - i * 46f;
-                RectTransform chip = MarsTrainer.UI.UiStyle.KeyCap(helpCard, rows[i, 0], 38f);
+                float rowY = -206f - i * 62f;
+                RectTransform chip = MarsTrainer.UI.UiStyle.KeyCap(helpCard, rows[i, 0], 46f);
                 TopLeft(chip, new Vector2(64f, rowY), chip.sizeDelta);
-                TMP_Text action = NewText(helpCard, rows[i, 1], 23, WithAlpha(pink, 0.92f), FontStyle.Normal, TextAnchor.MiddleLeft);
-                TopLeft(action.rectTransform, new Vector2(262f, rowY), new Vector2(540f, 38f));
+                TMP_Text action = NewText(helpCard, rows[i, 1], 28, pink, FontStyle.Normal, TextAnchor.MiddleLeft);
+                TopLeft(action.rectTransform, new Vector2(262f, rowY), new Vector2(540f, 46f));
             }
             help.group.gameObject.SetActive(false);
         }
@@ -555,7 +551,7 @@ namespace MarsSurvival.UI
             }
             TMP_Text madeFor = FlowText(content, GameCredits.MadeFor, 21, pink, true);
             madeFor.margin = new Vector4(0f, 24f, 0f, 0f);
-            FlowText(content, GameCredits.Disclaimer, 18, WithAlpha(pink, 0.7f), false);
+            FlowText(content, GameCredits.Disclaimer, 22, WithAlpha(pink, 0.7f), false);
         }
 
         /// <summary>One credit: title, maker and publisher, what the game uses it for. Click opens the source.</summary>
@@ -570,9 +566,9 @@ namespace MarsSurvival.UI
             stack.childControlWidth = stack.childControlHeight = true;
             stack.childForceExpandWidth = true; stack.childForceExpandHeight = false;
 
-            TMP_Text title = FlowText(row, entry.Title, 24, pink, true);
-            FlowText(row, entry.Credit, 19, WithAlpha(pink, 0.78f), false);
-            FlowText(row, "Used for: " + entry.UsedFor, 19, WithAlpha(MarsTrainer.UI.UiTheme.Accent, 0.9f), false);
+            TMP_Text title = FlowText(row, entry.Title, 26, pink, true);
+            FlowText(row, entry.Credit, 22, WithAlpha(pink, 0.78f), false);
+            FlowText(row, "Used for: " + entry.UsedFor, 22, WithAlpha(MarsTrainer.UI.UiTheme.Accent, 0.9f), false);
 
             Button button = row.gameObject.AddComponent<Button>();
             button.transition = Selectable.Transition.ColorTint;
@@ -616,7 +612,7 @@ namespace MarsSurvival.UI
             button.targetGraphic = background;
             button.onClick.AddListener(onClick);
 
-            TMP_Text text = NewText(rect, label, style == ButtonStyle.Ghost ? 22 : 28,
+            TMP_Text text = NewText(rect, label, style == ButtonStyle.Ghost ? 24 : 32,
                                 Color.white, FontStyle.Bold, TextAnchor.MiddleLeft);
             Stretch(text.rectTransform);
             text.margin = new Vector4(24f, 0f, 24f, 0f);

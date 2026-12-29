@@ -5,11 +5,11 @@ namespace MarsTrainer.UI
     {
         public static readonly string[,] Exploration =
         {
-            {"W A S D", "Walk (the mouse looks round)"}, {"Shift / Space", "Run / jump"},
-            {"1 - 3 / Scroll", "Choose a tool"}, {"Click / R", "Use the tool / next seed"},
-            {"E", "Pick up, use, harvest"}, {"Q / B", "Put back this tool / all tools"},
-            {"Tab", "Show everything on the display"}, {"F5 / F9", "Save / load"},
-            {"Esc / P", "Menu, back"}
+            {"W A S D", "Walk. Move the mouse to look"}, {"Shift / Space", "Run / jump"},
+            {"1 - 6 / Scroll", "Hold a tool"}, {"Click / R", "Use the tool / change seed"},
+            {"E", "Pick up, open, use"}, {"Q / B", "Put one tool back / all tools"},
+            {"Tab", "Show tool tips again"}, {"F5 / F9", "Save / load the game"},
+            {"Esc / P", "Menu / go back"}
         };
     }
 }
