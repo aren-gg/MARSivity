@@ -15,16 +15,31 @@ public static class MarsBuildTools
         if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
         string request = Path.Combine(Folder, "unity-request.txt");
         if (!File.Exists(request)) return;
-        string command = File.ReadAllText(request).Trim(); File.Delete(request);
+        string command = File.ReadAllText(request).Trim();
+        if (command == "media" && EditorApplication.isPlayingOrWillChangePlaymode) return;   // wait until the game is stopped
+        File.Delete(request);
         try
         {
             if (command == "build") Build();
+            else if (command == "media") CaptureMedia();
             else if (command == "play") EditorApplication.isPlaying = true;
             else if (command == "stop") EditorApplication.isPlaying = false;
             else if (command == "validate")
                 File.WriteAllText(Path.Combine(Folder, "validation.txt"), "Unity compiled successfully: " + Application.unityVersion + "\n" + DateTime.UtcNow.ToString("O"));
         }
         catch (Exception e) { Directory.CreateDirectory(Folder); File.WriteAllText(Path.Combine(Folder, "editor-error.txt"), e.ToString()); Debug.LogException(e); }
+    }
+    /// <summary>Plays the scene at 1920 x 1080 and saves the README pictures (MissionMediaCapture) to Artifacts/media.</summary>
+    [MenuItem("Mars/Capture README Media")]
+    public static void CaptureMedia()
+    {
+        if (EditorApplication.isPlaying || !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        Directory.CreateDirectory(Folder);
+        EditorSceneManager.OpenScene("Assets/Scenes/Mars.unity");
+        PlayModeWindow.SetViewType(PlayModeWindow.PlayModeViewTypes.GameView);
+        PlayModeWindow.SetCustomRenderingResolution(1920, 1080, "README media");
+        File.WriteAllText(MarsSurvival.Gameplay.MissionMediaCapture.RequestFile, Path.Combine(Folder, "media"));
+        EditorApplication.isPlaying = true;
     }
     [MenuItem("Mars/Build Survival Game")]
     public static void Build()
