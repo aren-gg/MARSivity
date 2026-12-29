@@ -41,7 +41,7 @@ namespace MarsSurvival.Gameplay
         private float shownStrength;
         private bool legacyHudHidden;
         /// <summary>Headless and QA runs keep their own save, so they never overwrite the player's.</summary>
-        internal static readonly bool Automated = Application.isBatchMode || Array.IndexOf(System.Environment.GetCommandLineArgs(), "--qa") >= 0;
+        internal static bool Automated { get { return Application.isBatchMode || MissionMediaCapture.Requested || Array.IndexOf(System.Environment.GetCommandLineArgs(), "--qa") >= 0; } }
         private string SavePath { get { return Path.Combine(Automated ? Application.temporaryCachePath : Application.persistentDataPath, "garden.json"); } }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -63,6 +63,7 @@ namespace MarsSurvival.Gameplay
             Goals = gameObject.AddComponent<MissionGoals>();
             gameObject.AddComponent<MarsMissionHud>();
             gameObject.AddComponent<MissionQaCheck>();
+            gameObject.AddComponent<MissionMediaCapture>();
         }
         private void Update()
         {
