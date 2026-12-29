@@ -385,7 +385,7 @@ def body():
     box(S, (1.66, .46, .14), (0, 2.02, 1.38), DARK, .05, None, 3); box(S, (1.2, .24, .20), (0, 2.02, 1.25), INSIDE, .04)
     S.solid(_moved(rbox((.30, .03, .16), (0, 0, 0), .012, 2), Matrix.Translation((0, 1.82, 1.50)) @ Matrix.Rotation(math.radians(-28), 4, "X")), SCREEN, W)
     box(S, (.20, .70, .20), (0, 1.32, 1.26), DARK, .03); rod(S, (0, 1.36, 1.36), (0, 1.38, 1.48), .012, ALLOY); box(S, (.045, .045, .07), (0, 1.385, 1.50), RUBBER, .015)
-    rod(S, (-.43, 1.80, 1.44), (-.43, 1.60, 1.52), .018, STEEL); pipe(S, [(-.60, 1.57, 1.60), (-.61, 1.585, 1.50), (-.53, 1.595, 1.46), (-.33, 1.595, 1.46), (-.25, 1.585, 1.50), (-.26, 1.57, 1.60)], .016, RUBBER)
+    rod(S, (-.43, 1.80, 1.44), (-.43, 1.60, 1.52), .018, STEEL)       # the steering column; the yoke on its end is its own part
     box(S, (.62, .30, .05), (0, 1.02, 2.27), DARK, .015)
     for i in range(6): box(S, (.05, .05, .012), (-.2 + .08 * i, 1.02, 2.243), AMBER if i % 3 == 0 else SCREEN, .003)
     # --- printing
@@ -397,6 +397,15 @@ def body():
     decal(S, "VOLT", (1.105, .47, .79), (0, 1, 0), (0, 0, 1), .10); decal(S, "VOLT", (-1.105, .47, .79), (0, -1, 0), (0, 0, 1), .10)
     decal(S, "MR01", (0, -3.088, .70) if False else (0, -2.735, 2.52), (1, 0, 0), (0, .2, 1), .07) if False else None
     return S, G
+
+
+def yoke():
+    """The driver's yoke. Origin where it meets the column, (-.43, 1.60, 1.52); it turns about the column's line."""
+    S = Suit(); a = V((0, -.20, .08)).normalized()
+    pipe(S, [(-.17, -.03, .08), (-.18, -.015, -.02), (-.10, -.005, -.06), (.10, -.005, -.06), (.18, -.015, -.02), (.17, -.03, .08)], .016, RUBBER)
+    rod(S, a * -.012, a * .022, .034, DARK, 20)
+    for s in (-1, 1): rod(S, a * .005 + V((s * .012, 0, -.01)), V((s * .055, -.005, -.058)), .009, STEEL, 10)
+    return S
 
 
 def lamp(S, G, at, axis, r, deep):
@@ -547,7 +556,7 @@ def make():
     S, G = body(); b = add("Body", S, reach=.8); add("Glass", G, rays=1)
     parts.append(simpler(b, "Body_1", .05, .30)); parts.append(simpler(b, "Body_2", .16, .06))
     S, G = mast_head(); add("Mast", S, reach=.3); add("MastGlass", G, rays=1)
-    add("Dish", dish(), reach=.3); add("Whip", whip(), reach=.2, rays=8)
+    add("Yoke", yoke(), reach=.15); add("Dish", dish(), reach=.3); add("Whip", whip(), reach=.2, rays=8)
     L1 = math.hypot(LOW_OUT[0] - LOW_IN[0], R + LOW_OUT[1] - LOW_IN[1]); L2 = math.hypot(UP_OUT[0] - UP_IN[0], R + UP_OUT[1] - UP_IN[1])
     add("LowerArm", wishbone(L1, .24, .030, True), reach=.3); add("UpperArm", wishbone(L2, .20, .022, False), reach=.3); add("Damper", damper(), reach=.2); add("Piston", piston(), reach=.2); add("Spring", spring(), reach=.1, rays=12)
     T_, L3 = tie(); add("TieRod", T_, reach=.2)
@@ -575,7 +584,7 @@ def assemble(parts):
             a, b = V((LOW_IN[0], 0, LOW_IN[1])), V((LOW_OUT[0], 0, R + LOW_OUT[1])); put("LowerArm", M @ aim(a, b)); foot = a.lerp(b, COIL_ON_ARM) + V((0, 0, .045))
             put("UpperArm", M @ aim(V((UP_IN[0], 0, UP_IN[1])), V((UP_OUT[0], 0, R + UP_OUT[1])))); top = V((COIL_TOP[0], 0, COIL_TOP[1])); F = frame_z(V(), top - foot); put("Damper", M @ Matrix.Translation(foot) @ F); put("Piston", M @ Matrix.Translation(top) @ F)
             put("Spring", M @ Matrix.Translation(foot) @ F @ Matrix.Translation((0, 0, .09)) @ Matrix.Diagonal((1, 1, ((top - foot).length - .125) / .34, 1))); put("TieRod", M @ aim(V((TIE_IN[0], TIE_IN[2], TIE_IN[1])), V((TIE_OUT[0], TIE_OUT[2], R + TIE_OUT[1]))))
-    put("Mast", Matrix.Translation((0, .86, 2.745))); put("MastGlass", Matrix.Translation((0, .86, 2.745))); put("Dish", Matrix.Translation((.62, -1.95, 2.53))); put("Whip", Matrix.Translation((-.72, -1.98, 2.33)))
+    put("Mast", Matrix.Translation((0, .86, 2.745))); put("MastGlass", Matrix.Translation((0, .86, 2.745))); put("Dish", Matrix.Translation((.62, -1.95, 2.53))); put("Yoke", Matrix.Translation((-.43, 1.60, 1.52))); put("Whip", Matrix.Translation((-.72, -1.98, 2.33)))
     for n in list(P):
         if n not in ("Body", "Glass", "Driver"): P[n].hide_render = True
 

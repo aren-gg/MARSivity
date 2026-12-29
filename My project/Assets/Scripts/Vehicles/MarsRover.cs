@@ -92,6 +92,7 @@ namespace MarsSurvival.Vehicles
         private float speed;            // m/s along the heading
         private float heading;          // degrees
         private float steer;            // degrees, current front-wheel angle
+        private const float YokeTurn = 1.2f;   // degrees the yoke turns per degree of wheel: 60 at full lock
         private float pitch, roll;      // degrees, smoothed
         private readonly float[] spin = new float[2];   // degrees, front and rear pair
         private MarsRoverTracks tracks;
@@ -525,6 +526,7 @@ namespace MarsSurvival.Vehicles
             sway = new Vector3(Mathf.Clamp(sway.x, -5f, 5f), Mathf.Clamp(sway.y, -0.10f, 0.10f), Mathf.Clamp(sway.z, -6f, 6f));
             parts.body.localPosition = Vector3.up * (MarsRoverModel.WheelRadius + sway.y);
             parts.body.localRotation = Quaternion.Euler(sway.x, 0f, sway.z);
+            parts.yoke.localRotation = Quaternion.AngleAxis(steer * YokeTurn, MarsRoverModel.ColumnAxis);
         }
 
         private float look, brake;

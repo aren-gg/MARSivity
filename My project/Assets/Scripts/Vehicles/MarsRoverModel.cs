@@ -33,6 +33,9 @@ namespace MarsSurvival.Vehicles
             internal Renderer blurDisc;
         }
 
+        /// <summary>Along the steering column, toward the driver.</summary>
+        public static readonly Vector3 ColumnAxis = new Vector3(0f, 0.08f, -0.20f).normalized;
+
         public sealed class Parts
         {
             /// <summary>Front-left, front-right, rear-left, rear-right. Steering turns these; suspension moves them up and down.</summary>
@@ -50,6 +53,8 @@ namespace MarsSurvival.Vehicles
             /// <summary>The camera head on the mast, the dish, the whip aerials.</summary>
             public Transform mast, dish;
             public Transform[] whips = new Transform[2];
+            /// <summary>The driver's yoke, at the end of its column. Turns about <see cref="ColumnAxis"/>.</summary>
+            public Transform yoke;
             public GameObject driver;
             public Material lamps, tail, cabin, inside, seats;
         }
@@ -81,6 +86,8 @@ namespace MarsSurvival.Vehicles
             parts.mast = Group("Mast head", hull); parts.mast.localPosition = new Vector3(0f, 2.745f, 0.86f);
             parts.dish = Group("Dish", hull); parts.dish.localPosition = new Vector3(0.62f, 2.53f, -1.95f);
             foreach (string name in new[] { "Mast", "MastGlass" }) { Renderer r = Part(shop, name, parts.mast); near.Add(r); middle.Add(r); }
+            parts.yoke = Group("Yoke", hull); parts.yoke.localPosition = new Vector3(-0.43f, 1.52f, 1.60f);
+            Renderer yoke = Part(shop, "Yoke", parts.yoke); near.Add(yoke); middle.Add(yoke);
             Renderer dish = Part(shop, "Dish", parts.dish); near.Add(dish); middle.Add(dish);
             for (int i = 0; i < 2; i++)
             {
