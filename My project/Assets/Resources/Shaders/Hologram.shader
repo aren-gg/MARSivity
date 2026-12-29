@@ -17,6 +17,7 @@ Shader "Mars/Hologram"
             #pragma vertex vert
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 
             struct Shard { float3 offset; float3 velocity; float angle; float spin; float heat; float wait; };
             StructuredBuffer<Shard> _Shards;
@@ -25,7 +26,8 @@ Shader "Mars/Hologram"
             CBUFFER_START(UnityPerMaterial)
             float4x4 _Turn;
             float4 _Site;          // direction of the base on the globe
-            float _Side, _Strength, _Radius, _Broken, _Power;
+            float4 _Ghost;         // a colour-split copy during a glitch: its colour, and how far it stands aside; no colour for the picture itself
+            float _Side, _Strength, _Radius, _Broken, _Power, _Glitch, _Front;
             CBUFFER_END
 
             struct Attributes { float4 position : POSITION; float3 centre : NORMAL; float4 data : TEXCOORD0; };   // data: corner, shard, plate, is core
@@ -46,6 +48,8 @@ Shader "Mars/Hologram"
                 return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1 - c);
             }
 
+            float Chance(float a, float b) { return frac(sin(a * 12.9898 + b * 78.233) * 43758.5453); }
+
             Varyings vert(Attributes a)
             {
                 Shard s = _Shards[(uint)(a.data.y + 0.5)];
@@ -55,7 +59,19 @@ Shader "Mars/Hologram"
                 float loose = saturate(length(s.offset) * 9);
                 float shrink = 1 - 0.45 * saturate(length(s.offset) * 0.8) * (0.4 + 0.6 * a.data.z);
                 float3 corner = Spin((a.position.xyz - a.centre) * shrink, axis, s.angle);
-                float3 at = mul((float3x3)_Turn, a.centre) + mul((float3x3)_Turn, corner) + s.offset;
+                float3 middle = mul((float3x3)_Turn, a.centre);
+
+                // Switching on, the globe is drawn from the bottom up: shards arrive small, from the beam in the middle.
+                float early = saturate((middle.y + 0.10 * (Chance(a.data.y, 1) - 0.5) - _Front) / 0.30);
+                corner *= 1 - early;
+                middle *= 1 - 0.35 * early * early;
+
+                // A bad signal: whole slices of the picture jump aside for a moment.
+                float beat = floor(_Time.y * 22), slice = floor(middle.y * 8 + Chance(beat, 3) * 5);
+                float jump = step(0.62, Chance(slice, beat)) * (Chance(slice, beat + 9) - 0.5) * 0.30;
+                float3 aside = mul((float3x3)GetWorldToObjectMatrix(), UNITY_MATRIX_V[0].xyz) * ((jump + _Ghost.w) * _Glitch);
+
+                float3 at = middle + mul((float3x3)_Turn, corner) + s.offset + aside;
                 v.on = a.position.xyz;
                 v.world = TransformObjectToWorld(at);
                 v.normal = TransformObjectToWorldNormal(mul((float3x3)_Turn, Spin(normalize(a.position.xyz), axis, s.angle)));
@@ -109,10 +125,11 @@ Shader "Mars/Hologram"
                     float t = saturate((h + 6) / 14);                                  // lowlands teal, highlands rust, peaks pale
                     colour = lerp(float3(0.006, 0.055, 0.085), float3(0.24, 0.062, 0.020), smoothstep(0.12, 0.62, t));
                     colour = lerp(colour, float3(0.62, 0.36, 0.19), smoothstep(0.66, 1.0, t)) * relief;
-                    float contour = max(Lines(h / 2, 0.35) * 0.35, Lines((h + 0.001) / 6, 0.6) * 0.8);
-                    colour += lerp(float3(0.10, 0.75, 0.85), float3(1.0, 0.55, 0.22), t) * contour * 0.30;
+                    // The drawn lines are brighter than white, so they bloom; the map between them stays dark enough to read.
+                    float contour = max(Lines(h / 2, 0.35) * 0.12, Lines((h + 0.001) / 6, 0.45) * lerp(1, 0.25, smoothstep(0.35, 0.55, t)));   // craters on the high ground stay quiet
+                    colour += lerp(float3(0.02, 0.62, 0.85), float3(1.0, 0.36, 0.06), smoothstep(0.35, 0.41, t)) * contour * 4;
                     float grid = max(Lines(asin(clamp(d.y, -1, 1)) / 0.5235988, 0.2), Lines(atan2(d.z, d.x) / 0.5235988, 0.2) * smoothstep(0.12, 0.3, round_));
-                    colour += float3(0.06, 0.34, 0.40) * grid * 0.30;
+                    colour += float3(0.02, 0.50, 0.75) * grid * 2.2;
 
                     // Where this outpost stands: a ring that beats.
                     float away = acos(clamp(dot(d, _Site.xyz), -1, 1)), aw = fwidth(away), beat = frac(_Time.y * 0.55);
@@ -120,7 +137,8 @@ Shader "Mars/Hologram"
                     colour += float3(1.6, 0.85, 0.22) * ring * (1 - loose);
 
                     float rim = pow(1 - facingEye, 3);
-                    colour += float3(0.10, 0.50, 0.62) * rim * 0.85 * (1 - loose);
+                    float lean = lerp(0.3, 1, smoothstep(1.2, 2.3, distance(_WorldSpaceCameraPos, TransformObjectToWorld(float3(0, 0, 0))) / _Radius));   // a wide bright rim would drown the room up close
+                    colour += float3(0.02, 0.55, 0.80) * (rim * 0.9 + rim * rim * 8) * (1 - loose) * lean;
                     solid = 0.70 + 0.15 * rim;
                 }
 
@@ -132,13 +150,23 @@ Shader "Mars/Hologram"
                 colour *= 1 + loose * 0.35;
                 solid = lerp(solid, 0.5, loose);
 
+                // Where the light meets something solid it gathers along the edge, and fades instead of being cut off.
+                float gap = LinearEyeDepth(SampleSceneDepth(GetNormalizedScreenSpaceUV(v.position)), _ZBufferParams) - v.position.w;
+                float touch = saturate(1 - gap / 0.10);
+                colour += float3(0.05, 0.85, 1.15) * (touch * touch * 1.6 * (1 - loose));
+                float soft = saturate(gap / 0.02);
+
+                // The edge being drawn while the globe switches on.
+                colour += float3(0.10, 1.3, 1.7) * (exp(-abs(v.scan - _Front) * 16) * step(_Front, _Radius * 1.25));
+
                 // The projector draws it in lines, with one brighter line climbing; the picture wavers when the mains do.
                 float line_ = v.scan * 95 - _Time.y * 1.5;
                 colour *= 1 - 0.20 * (0.5 + 0.5 * sin(line_ * 6.2831853)) * saturate(1.5 - fwidth(line_) * 2.5);
                 float climb = frac(_Time.y * 0.11) * 4 - 0.2;
                 colour *= 1 + 0.8 * exp(-abs(v.scan - climb) * 22);
-                float near_ = saturate((v.position.w - 0.35) * 2.2);                   // thins out in front of the eye
+                float near_ = saturate((v.position.w - 0.35) * 2.2) * soft;                   // thins out in front of the eye
                 float power = _Power * _Strength * near_;
+                if (any(_Ghost.rgb > 0)) return half4(max(0, dot(colour, float3(0.3, 0.5, 0.2)) - 0.30) * _Ghost.rgb * power * _Glitch, 0);
                 return half4(colour * power, saturate(solid) * near_ * saturate(_Power * 1.4) * (_Strength > 0.9 ? 1 : 0.5));
             }
             ENDHLSL

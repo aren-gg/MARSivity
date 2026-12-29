@@ -1,9 +1,11 @@
 using System.Collections.Generic;
 using MarsSurvival.Interaction;
 using MarsSurvival.Tools;
+using MarsSurvival.World;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace MarsSurvival.Base
 {
@@ -17,7 +19,7 @@ namespace MarsSurvival.Base
     public sealed class HubHologram : MonoBehaviour
     {
         public const float Radius = 1.35f, CentreHeight = 1.78f;
-        private const float CoreShare = 0.5f, Exaggeration = 9f, MarsRadius = 3389500f, SecondsPerTurn = 150f;
+        private const float CoreShare = 0.5f, Exaggeration = 9f, MarsRadius = 3389500f, SecondsPerTurn = 150f, SpillLevel = 16f, GlowLevel = 1.8f, BuildSeconds = 2.8f;
         private const int Limbs = 14, Columns = 1440, Rows = 720, ShardBytes = 40, HomeBytes = 16;
 
         private struct Home { public Vector3 centre; public float plate; }
@@ -26,15 +28,19 @@ namespace MarsSurvival.Base
         private Animator body;
         private ComputeShader moving;
         private ComputeBuffer shards, homes;
-        private Material back, front, beam;
+        private Material back, front, beam, air, red;
         private Mesh mesh, cone;
+        private MeshRenderer drawn;
+        private Light spill;
+        private Volume glow;
+        private VolumeProfile glowProfile;
         private Texture2D heights;
         private Vector3 site;
         private TextMeshPro label;
         private readonly Vector4[] a = new Vector4[Limbs], b = new Vector4[Limbs], moveA = new Vector4[Limbs], moveB = new Vector4[Limbs];
         private readonly Vector3[] wasA = new Vector3[Limbs], wasB = new Vector3[Limbs];
         private int limbs, wasLimbs, count;
-        private float turn, unsettled, chime, away;
+        private float turn, unsettled, chime, away, built, glitchIn = 12f, glitch;
         private bool touched;
 
         /// <summary>0 whole, 1 just run through.</summary>
@@ -74,13 +80,17 @@ namespace MarsSurvival.Base
             back = Look(look, CullMode.Front, 0.38f, 3000);
             front = Look(look, CullMode.Back, 1f, 3001);
             gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var drawn = gameObject.AddComponent<MeshRenderer>();
+            red = Look(look, CullMode.Back, 1f, 3002); red.SetVector("_Ghost", new Vector4(0.9f, 0.08f, 0.05f, -0.035f));
+            drawn = gameObject.AddComponent<MeshRenderer>();
             drawn.sharedMaterials = new[] { back, front };
             drawn.shadowCastingMode = ShadowCastingMode.Off;
             drawn.receiveShadows = false;
             drawn.lightProbeUsage = LightProbeUsage.Off;
             drawn.reflectionProbeUsage = ReflectionProbeUsage.Off;
             Beam();
+            Air();
+            Spill();
+            Glow();
             Label();
             player = FindObjectOfType<MarsAstronautPlayer>();
             turn = 60f;   // Gale crater comes round to face the airlock side, where the astronaut starts
@@ -90,7 +100,7 @@ namespace MarsSurvival.Base
         {
             if (shards != null) shards.Release();
             if (homes != null) homes.Release();
-            foreach (Object o in new Object[] { back, front, beam, mesh, cone, heights }) if (o != null) Destroy(o);
+            foreach (Object o in new Object[] { back, front, beam, air, red, mesh, cone, heights, glowProfile }) if (o != null) Destroy(o);
         }
 
         // ------------------------------------------------------------------ making it
@@ -222,6 +232,57 @@ namespace MarsSurvival.Base
             r.sharedMaterial = beam; r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false;
         }
 
+        /// <summary>The thin glowing air round the globe.</summary>
+        private void Air()
+        {
+            air = new Material(Resources.Load<Shader>("Shaders/HologramAir")) { name = "Hologram air", renderQueue = 2999 };
+            air.SetFloat("_Radius", Radius);
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = "Air";
+            DestroyImmediate(go.GetComponent<Collider>());   // now, not at the end of the frame: nothing may bump into it
+            go.transform.SetParent(transform, false);
+            go.transform.localScale = Vector3.one * (Radius * 1.25f * 2f);
+            var r = go.GetComponent<MeshRenderer>();
+            r.sharedMaterial = air; r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false;
+        }
+
+        /// <summary>Now and then, and more often while the mains stutter, the picture slips for a moment.</summary>
+        private void Glitches(float mains, float dt)
+        {
+            bool was = glitch > 0f;
+            glitch = Mathf.Max(0f, glitch - dt);
+            glitchIn -= dt * (mains < 0.85f ? 10f : 1f);
+            if (glitchIn <= 0f) { glitch = Random.Range(0.16f, 0.34f); glitchIn = Random.Range(18f, 40f); }
+            // The colour-split copy is only drawn while it lasts.
+            if (was != glitch > 0f) drawn.sharedMaterials = glitch > 0f ? new[] { back, front, red } : new[] { back, front };
+        }
+
+        /// <summary>The light the globe throws on the floor, the walls and the astronaut's suit.</summary>
+        private void Spill()
+        {
+            spill = new GameObject("Hologram light").AddComponent<Light>();
+            spill.transform.SetParent(transform, false);
+            spill.type = LightType.Point;
+            spill.range = 6.5f;
+            spill.shadows = LightShadows.None;
+            spill.renderMode = LightRenderMode.ForcePixel;   // the hub touches more lamps than one mesh can take: keep this one
+            spill.cullingMask = ~(1 << MarsTerrainInset.GroundLayer);   // no shadows, so it would shine through the walls onto the ground
+        }
+
+        /// <summary>Stronger bloom near the globe only; the rest of the game keeps the weather's faint one.</summary>
+        private void Glow()
+        {
+            glowProfile = ScriptableObject.CreateInstance<VolumeProfile>();
+            var bloom = glowProfile.Add<Bloom>();
+            bloom.intensity.Override(GlowLevel);
+            bloom.scatter.Override(0.6f);
+            glow = gameObject.AddComponent<Volume>();
+            glow.isGlobal = true;
+            glow.priority = 30f;       // over the weather, under the home screen
+            glow.weight = 0f;
+            glow.sharedProfile = glowProfile;
+        }
+
         private void Label()
         {
             label = new GameObject("Outpost label").AddComponent<TextMeshPro>();
@@ -260,15 +321,29 @@ namespace MarsSurvival.Base
             }
 
             float mains = Mathf.Clamp01(OutpostAtmosphere.Mains), power = mains * (0.96f + 0.04f * Mathf.PerlinNoise(Time.time * 9f, 3f)) * (1f - 0.12f * Broken * Mathf.PerlinNoise(Time.time * 30f, 8f));
-            foreach (Material m in new[] { back, front })
+            // It switches on when the home screen closes, and again whenever the mains come back after failing.
+            if (MarsSurvival.UI.MarsHomeScreen.IsOpen || player.ViewCamera == null || mains < 0.15f) built = 0f;
+            else built = Mathf.MoveTowards(built, 1f, dt / BuildSeconds);
+            float frontier = built >= 1f ? 99f : Mathf.Lerp(-Radius - 0.35f, Radius * 1.2f, Mathf.SmoothStep(0f, 1f, built));
+            Glitches(mains, dt);
+            foreach (Material m in new[] { back, front, red })
             {
+                m.SetFloat("_Front", frontier);
+                m.SetFloat("_Glitch", glitch > 0f ? 1f : 0f);
                 m.SetMatrix("_Turn", turned);
                 m.SetFloat("_Broken", Broken);
                 m.SetFloat("_Power", power);
             }
             beam.SetColor("_Color", new Color(0.10f, 0.42f, 0.48f) * (0.16f * power));
+            air.SetFloat("_Front", frontier);
+            air.SetFloat("_Power", power * (1f - 0.7f * Broken));
+            // Teal while whole; the molten core warms the room when the crust is knocked open.
+            spill.color = Color.Lerp(new Color(0.16f, 0.80f, 1f), new Color(1f, 0.42f, 0.10f), Mathf.Clamp01(Broken * 1.5f));
+            spill.intensity = SpillLevel * power * (0.15f + 0.85f * built);
+            Camera eye = player.ViewCamera;
+            glow.weight = eye == null ? 0f : Mathf.InverseLerp(8f, 5f, Vector3.Distance(eye.transform.position, transform.position)) * power;
             Sounds(strike, dt);
-            Point(turned, power);
+            Point(turned, power * Mathf.InverseLerp(0.85f, 1f, built));
         }
 
         /// <summary>The astronaut as a handful of capsules, and how fast each end of them moves.</summary>
