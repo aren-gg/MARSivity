@@ -486,14 +486,6 @@ namespace MarsSurvival.UI
             for (int i = used; i < PopupCount; i++) popups[i].gameObject.SetActive(false);
         }
 
-        /// <summary>Stretches a child across a fraction of its parent.</summary>
-        private static void Span(RectTransform rect, float x0, float x1, float y0, float y1)
-        {
-            rect.anchorMin = new Vector2(Mathf.Clamp01(x0), y0);
-            rect.anchorMax = new Vector2(Mathf.Clamp01(x1), y1);
-            rect.offsetMin = rect.offsetMax = Vector2.zero;
-        }
-
         // ------------------------------------------------------------------ helpers
 
         private static Canvas Overlay(GameObject root, int order, out CanvasScaler scaler)

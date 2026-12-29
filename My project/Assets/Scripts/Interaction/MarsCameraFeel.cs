@@ -37,7 +37,6 @@ namespace MarsSurvival.Interaction
         public static float BreathRate { get; set; } = 0.27f;
         /// <summary>0 to 1 through one breath; under 0.45 is breathing in.</summary>
         public static float BreathPhase { get; private set; }
-        public static bool VisorShown { get { return instance != null && instance.visor != null && instance.visor.enabled; } }
 
         /// <summary>A knock, 0 to 1. Several add up.</summary>
         public static void Shake(float strength) { if (instance != null) instance.knock = Mathf.Min(1f, instance.knock + strength); }

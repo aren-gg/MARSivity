@@ -70,19 +70,6 @@ namespace MarsSurvival.Gameplay
             return false;
         }
 
-        public string CarriedSummary()
-        {
-            MissionState s = State;
-            if (s == null || s.carriedTools == null || s.carriedTools.Count == 0) return "nothing";
-            var names = new List<string>();
-            foreach (string id in CarriedIds())
-            {
-                string name = MarsBaseTool.NameOf(id) + " (" + MarsTool.KeyOf(id) + ")";
-                if (!names.Contains(name)) names.Add(name);
-            }
-            return string.Join(", ", names.ToArray());
-        }
-
         /// <summary>Selects the tool's hotbar slot, for example the tool a console task uses.</summary>
         public void Hold(string toolId)
         {

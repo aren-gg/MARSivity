@@ -5,14 +5,14 @@ using UnityEngine.Rendering;
 namespace MarsSurvival.Interaction
 {
     /// <summary>
-    /// The arms you see: the suit's own sleeves and gloves (Resources/Astronaut/Astronaut_Arms) hung on the view, apart
-    /// from the full body, which only casts the shadow. This is how first-person games are usually built:
+    /// The arms you see: the suit's own sleeves and gloves (Resources/Astronaut/Astronaut_Arms) hung on the view.
+    /// This is how first-person games are usually built:
     ///
     /// - What is held moves first and the gloves follow it: a tool or a control calls <see cref="Hold"/> every frame
     ///   with the point and the line of its handle, and the arm bends (two-bone IK) to close the fist round it.
     /// - Weight comes from damped springs (<see cref="Offset"/>, <see cref="Tilt"/>), shared by the hands and the tool.
     /// - <see cref="Reach"/> sends a free hand out to what you use, closes it there and brings it back.
-    /// - Close to a wall everything is drawn in toward the chest, so nothing pokes through (<see cref="Retract"/>).
+    /// - Close to a wall everything is drawn in toward the chest, so nothing pokes through (<see cref="Step"/>).
     ///
     /// All positions are metres in view space: x right, y up, z ahead of the eyes.
     /// </summary>
@@ -21,7 +21,7 @@ namespace MarsSurvival.Interaction
     {
         public enum Touch { Grab, Press }
 
-        private const string ModelPath = AstronautRig.Folder + "/Astronaut_Arms";
+        private const string ModelPath = SuitMaterials.Folder + "/Astronaut_Arms";
         private const float PalmAlong = 0.085f, PalmDown = 0.028f;   // wrist to the middle of a closed fist
 
         private sealed class Arm
@@ -67,21 +67,19 @@ namespace MarsSurvival.Interaction
         public Vector3 Offset { get { return shift.value + new Vector3(0f, -0.04f, -0.20f) * retract; } }
         /// <summary>The same as a turn, in degrees.</summary>
         public Vector3 Tilt { get { return turn.value; } }
-        /// <summary>0 in the open, 1 with a wall right in front of the visor.</summary>
-        public float Retract { get { return retract; } }
 
-        public static FirstPersonArms Create(Transform eye, AstronautLook look)
+        public static FirstPersonArms Create(Transform eye)
         {
             var prefab = Resources.Load<GameObject>(ModelPath);
             if (prefab == null) return null;
             var root = new GameObject("First-person arms");
             root.transform.SetParent(eye, false);
             var arms = root.AddComponent<FirstPersonArms>();
-            arms.Build(prefab, look);
+            arms.Build(prefab);
             return arms;
         }
 
-        private void Build(GameObject prefab, AstronautLook look)
+        private void Build(GameObject prefab)
         {
             model = Instantiate(prefab, transform, false).transform;
             model.localPosition = Vector3.zero; model.localRotation = Quaternion.identity;
@@ -90,7 +88,7 @@ namespace MarsSurvival.Interaction
             var bones = new Dictionary<string, Transform>();
             foreach (Transform t in model.GetComponentsInChildren<Transform>()) bones[t.name] = t;
             Find(left, bones, "_l"); Find(right, bones, "_r");
-            Dress(look);
+            Dress();
         }
 
         private Vector3 InModel(Vector3 world) { return transform.InverseTransformPoint(world); }
@@ -114,31 +112,25 @@ namespace MarsSurvival.Interaction
             RestPose(arm, out arm.palm, out arm.thumb, out arm.curl);
         }
 
-        /// <summary>Puts on the materials of the suit being worn.</summary>
-        public void Dress(AstronautLook look)
+        /// <summary>Puts on the suit's materials.</summary>
+        private void Dress()
         {
-            foreach (Material m in owned) Destroy(m);
-            owned.Clear();
             foreach (Renderer r in model.GetComponentsInChildren<Renderer>(true))
             {
                 Material[] slots = r.sharedMaterials;
                 for (int i = 0; i < slots.Length; i++)
                 {
                     if (slots[i] == null) continue;
-                    slots[i] = AstronautRig.Suit(AstronautRig.Strip(slots[i].name).Replace("Astronaut ", ""), look);
+                    slots[i] = SuitMaterials.For(slots[i].name);
                     owned.Add(slots[i]);
                 }
                 r.sharedMaterials = slots;
-                r.shadowCastingMode = ShadowCastingMode.Off;      // the body casts the shadow
+                r.shadowCastingMode = ShadowCastingMode.Off;
                 if (r is SkinnedMeshRenderer s) s.updateWhenOffscreen = true;
             }
         }
 
         public void Show(bool on) { shown = on; }
-
-        private void OnEnable() { AstronautLook.Changed += Redress; }
-        private void OnDisable() { AstronautLook.Changed -= Redress; }
-        private void Redress() { if (model != null) Dress(AstronautLook.Current); }
 
         // ------------------------------------------------------------------ what the game asks for
 

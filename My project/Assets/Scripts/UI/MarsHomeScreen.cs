@@ -56,8 +56,6 @@ namespace MarsSurvival.UI
         private Vector3 camPosition;
         private Quaternion camRotation;
         private float camFov;
-        private MarsTerrainFlyCamera flyCamera;
-        private bool flyCameraWasEnabled;
         private MarsTerrainDataOverlay dataOverlay;
         private MarsClockHud clockHud;
         private bool clockHudWasVisible;
@@ -141,12 +139,6 @@ namespace MarsSurvival.UI
             camRotation = cam.transform.rotation;
             camFov = cam.fieldOfView;
 
-            flyCamera = cam.GetComponent<MarsTerrainFlyCamera>();
-            if (flyCamera != null)
-            {
-                flyCameraWasEnabled = flyCamera.enabled;
-                flyCamera.enabled = false;
-            }
             dataOverlay = FindObjectOfType<MarsTerrainDataOverlay>();
             if (dataOverlay != null)
             {
@@ -306,7 +298,6 @@ namespace MarsSurvival.UI
             cam.transform.SetParent(camParent, true);
             cam.transform.SetPositionAndRotation(camPosition, camRotation);
             cam.fieldOfView = camFov;
-            if (flyCamera != null) flyCamera.enabled = flyCameraWasEnabled;
             // The terrain data panel stays hidden in play (F3 shows it) so the corner is free for the mission card.
             if (dataOverlay != null) dataOverlay.visible = false;
             if (clockHud != null) clockHud.visible = clockHudWasVisible;

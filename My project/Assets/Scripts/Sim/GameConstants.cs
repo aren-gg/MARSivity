@@ -2,8 +2,6 @@ namespace MarsTrainer.Sim
 {
     public static class GameConstants
     {
-        public const float SettingsVolumeStep = 0.5f;
-        public const int UiBadgeSegments = 12;
         public const float UiBadgeDiameter = 48;
         public const float UiBadgeInset = 8;
         public const uint UiIconInk = 0x15181C;
@@ -28,16 +26,12 @@ namespace MarsTrainer.Sim
         public const float UiLine = 40;
         public const float UiTextLineSpacing = 4;
         public const float UiTextWordSpacing = 3;
-        public const float UiControlRowHeight = 36;
-        public const float UiControlIndent = 24;
-        public const float UiControlKeyFraction = .43f;
         public const float UiButton = 52;
         public const float UiCard = 136;
         public const uint UiSurface = 0x16181D;
         public const uint UiText = 0xE9ECEF;
         public const uint UiDanger = 0xFF5A4A;
         public const uint UiButtonColor = 0x2A2D34;
-        public const double StatMaximum = 100;
         // Bundled Mars-year schedule (StreamingAssets) bounds and defaults, used by MarsTrainer.Data.
         public const int ScheduleSols = 668;
         public const int DataSeed = 668;

@@ -38,7 +38,7 @@ The outpost stands on a levelled regolith pad (56 m × 51 m). It is placed 40 m 
 | Life support | Oxygen, Water, Temperature | Three oxygen tanks, two water tanks, oxygen generator, water recycler, thermal control panel; water tank outside | 3 Portable O2 Canisters |
 | Greenhouse | Hunger (farming) | Two raised crop beds under grow lights, water tank, potting bench | Regolith Shovel, Hydroponic Sprayer |
 
-All 15 tool models are used, 25 placements in total. A label at the top of the screen names the room the astronaut is in, what it is for, and the tools kept there.
+The shovel, sprayer and lamp are the tools you can use; they are kept in the greenhouse. A label at the top of the screen names the room the astronaut is in, what it is for, and the tools kept there.
 
 The rooms are places only. They do not yet change health, oxygen, power or any other value; that belongs to the simulation (`Assets/Scripts/Simulation/`), which can read `MarsOutpost.CurrentRoom`.
 
@@ -50,8 +50,7 @@ The rooms are places only. They do not yet change health, oxygen, power or any o
 | `Scripts/Base/MarsOutpostBuilder.cs` | The plan: rooms, walls, tunnels, furniture, tool placement |
 | `Scripts/Base/OutpostGeometry.cs` | Flat-shaded boxes, tapered boxes and prisms, one submesh per palette colour |
 | `Scripts/Base/MarsOutpostDoor.cs` | Sliding doors that open as the astronaut approaches; airlock interlock |
-| `Scripts/Base/Editor/MarsToolModelImporter.cs` | Import settings for the tool models |
-| `MarsTools/Resources/MarsTools/` | The 15 tool models, copied from `Task_assets/models/` |
+| `Resources/Garden/Tools/` | The shovel, sprayer and lamp (`tools/blender/garden_assets.py`) |
 
 - Walls, floors, roofs and furniture have box colliders. The astronaut collides with any collider that is not part of the terrain, steps onto ledges up to 0.45 m, and stops rising under a ceiling.
 - Each room is its own mesh with a ceiling light, so rooms stay lit at night.

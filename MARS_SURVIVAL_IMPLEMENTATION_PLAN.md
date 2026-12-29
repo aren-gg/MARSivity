@@ -27,7 +27,7 @@ The following is based on source inspection, not a new Unity playthrough or buil
 | Weather scheduling | `MarsWeatherSchedule.cs`, `MarsWeatherArchive.cs`; seeded dust/heat/night and bundled DONKI context | Extend existing scheduler with physical effects and complete campaign coverage. |
 | Weather visuals | `Assets/MarsWeather/`; Clear, Solar Flare, Dust Storm, Heat Storm, Cold Night | Reuse API, assemblies, prefab and visual effects. Visual strength is not scientific measurement. |
 | Combined environment | `Assets/Scenes/Mars.unity`, `Assets/Scripts/Integration/` | Finish explicit scene composition and standalone build verification. |
-| Astronaut | `MarsAstronautPlayer.cs`, `MarsAstronautBody.cs`; walking, sprinting, jumping, collision, camera | Connect activity and traversal to survival and task systems. |
+| Astronaut | `MarsAstronautPlayer.cs`, `FirstPersonArms.cs`; walking, sprinting, jumping, collision, camera | Connect activity and traversal to survival and task systems. |
 | Outpost | `Assets/Scripts/Base/`; enterable rooms, airlock doors, medical bay, greenhouse, shelter, energy room, life support, laboratory | Existing rooms and equipment are interaction locations and art. Their survival mechanics are missing. |
 | Rover | `Assets/Scripts/Vehicles/`; boarding, movement, battery use by distance, pad charging, HUD | Preserve vehicle. Replace free charging and integrate battery, supplies, persistence and pause. |
 | Menus and information | `MarsHomeScreen.cs`, `MarsClockHud.cs`, terrain F3 panel | Extend with mission selection, survival HUD, actions, research, objectives, save/load and debrief. |

@@ -12,7 +12,7 @@ A drivable, pressurised crew rover (`Assets/Scripts/Vehicles/`, model in `Assets
 | A / D | Steer |
 | C | Crab: hold it and the rear wheels turn with the front, so the rover slides off at an angle without turning |
 | Space | Handbrake (locks the rear wheels) |
-| Mouse | Orbit the chase camera |
+| Mouse | Look round the cabin |
 
 | Setting (`MarsRover`) | Default | Meaning |
 | --- | --- | --- |

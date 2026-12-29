@@ -9,8 +9,7 @@ namespace MarsSurvival.Tools
     public enum Paint { Terracotta, DustyRose, MutedOlive, WarmOrange, DeepPurple, PalePink, Mauve, ClaySand }
 
     /// <summary>
-    /// Palette materials (one shared matte material per colour) and the tool models,
-    /// read from OBJ text in Resources and painted with those materials.
+    /// Palette materials (one shared matte material per colour) and the garden tool models.
     /// </summary>
     public static class MarsLowPoly
     {
@@ -47,147 +46,38 @@ namespace MarsSurvival.Tools
             return materials[(int)paint];
         }
 
-        /// <summary>Palette colour whose .mtl name appears in an imported material or object name.</summary>
-        public static Paint PaintForName(string name, Paint fallback)
-        {
-            if (string.IsNullOrEmpty(name)) return fallback;
-            string key = name.ToLowerInvariant();
-            for (int i = 0; i < Names.Length; i++)
-            {
-                if (key.Contains(Names[i])) return (Paint)i;
-            }
-            return fallback;
-        }
-
         private static readonly Dictionary<string, Mesh> toolMeshes = new Dictionary<string, Mesh>();
         private static readonly Dictionary<string, Material[]> toolMaterials = new Dictionary<string, Material[]>();
 
         /// <summary>
-        /// Creates a tool model from Assets/MarsTools/Resources/MarsTools/Models/&lt;id&gt;.obj.txt.
-        /// The OBJ text is read directly (not through Unity's model importer) so the
-        /// orientation is exactly as authored in Task_assets: metres, Y up, grip at the
-        /// origin. OBJ is right-handed, so X is mirrored as Unity's importer would do.
-        /// Returns null if the file is missing.
+        /// A garden tool from Resources/Garden/Tools (tools/blender/garden_assets.py): metres, Y up, grip at the
+        /// origin. Returns null if the file is missing.
         /// </summary>
         public static GameObject LoadTool(string id, Transform parent)
         {
             Mesh mesh;
-            Material[] used;
-            // The garden tools are modelled in Blender (tools/blender/garden_assets.py), in the same metres and axes.
-            if (!toolMeshes.TryGetValue(id, out mesh) && Resources.Load<GameObject>("Garden/Tools/" + id) != null)
+            if (!toolMeshes.TryGetValue(id, out mesh) || mesh == null)
             {
+                if (Resources.Load<GameObject>("Garden/Tools/" + id) == null) return null;
                 Transform made = MarsSurvival.Gameplay.MarsWorldTasks.Model("Tools/" + id, null);
                 mesh = made.GetComponentInChildren<MeshFilter>().sharedMesh;
                 toolMeshes[id] = mesh;
                 toolMaterials[id] = made.GetComponentInChildren<MeshRenderer>().sharedMaterials;
                 Object.Destroy(made.gameObject);
             }
-            if (mesh == null)
-            {
-                TextAsset text = Resources.Load<TextAsset>("MarsTools/Models/" + id + ".obj");
-                if (text == null) return null;
-                mesh = ParseObj(id, text.text, out used);
-                toolMeshes[id] = mesh;
-                toolMaterials[id] = used;
-            }
-            used = toolMaterials[id];
             GameObject go = new GameObject(id);
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             MeshRenderer renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterials = used;
+            renderer.sharedMaterials = toolMaterials[id];
             renderer.lightProbeUsage = LightProbeUsage.Off;
             renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
             return go;
         }
-
-        /// <summary>Flat-shaded mesh from OBJ text (v, vn, usemtl, f), one submesh per palette colour.</summary>
-        public static Mesh ParseObj(string name, string text, out Material[] used)
-        {
-            System.Globalization.CultureInfo invariant = System.Globalization.CultureInfo.InvariantCulture;
-            List<Vector3> v = new List<Vector3>();
-            List<Vector3> vn = new List<Vector3>();
-            List<Vector3> positions = new List<Vector3>();
-            List<Vector3> normals = new List<Vector3>();
-            Dictionary<Paint, List<int>> indices = new Dictionary<Paint, List<int>>();
-            List<int> current = null;
-            Paint paint = Paint.DustyRose;
-            int[] corner = new int[16];
-            int[] cornerNormal = new int[16];
-
-            foreach (string raw in text.Split(new[] { '\n' }))
-            {
-                string line = raw.Trim();
-                if (line.Length < 2 || line[0] == '#') continue;
-                string[] parts = line.Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries);
-                switch (parts[0])
-                {
-                    case "v":
-                        v.Add(new Vector3(-float.Parse(parts[1], invariant), float.Parse(parts[2], invariant), float.Parse(parts[3], invariant)));
-                        break;
-                    case "vn":
-                        vn.Add(new Vector3(-float.Parse(parts[1], invariant), float.Parse(parts[2], invariant), float.Parse(parts[3], invariant)));
-                        break;
-                    case "usemtl":
-                        paint = PaintForName(parts.Length > 1 ? parts[1] : null, Paint.DustyRose);
-                        current = null;
-                        break;
-                    case "f":
-                        if (current == null && !indices.TryGetValue(paint, out current))
-                        {
-                            current = new List<int>();
-                            indices.Add(paint, current);
-                        }
-                        int count = Mathf.Min(parts.Length - 1, corner.Length);
-                        for (int i = 0; i < count; i++)
-                        {
-                            string[] refs = parts[i + 1].Split('/');
-                            int vi = int.Parse(refs[0], invariant);
-                            corner[i] = vi < 0 ? v.Count + vi : vi - 1;
-                            int ni = refs.Length > 2 && refs[2].Length > 0 ? int.Parse(refs[2], invariant) : 0;
-                            cornerNormal[i] = ni == 0 ? -1 : (ni < 0 ? vn.Count + ni : ni - 1);
-                        }
-                        for (int i = 1; i + 1 < count; i++)
-                        {
-                            // Mirroring X flips the winding, so emit the triangle reversed.
-                            int a = corner[0], b = corner[i + 1], c = corner[i];
-                            Vector3 faceNormal = Vector3.Cross(v[b] - v[a], v[c] - v[a]).normalized;
-                            int first = positions.Count;
-                            positions.Add(v[a]);
-                            positions.Add(v[b]);
-                            positions.Add(v[c]);
-                            normals.Add(cornerNormal[0] >= 0 ? vn[cornerNormal[0]] : faceNormal);
-                            normals.Add(cornerNormal[i + 1] >= 0 ? vn[cornerNormal[i + 1]] : faceNormal);
-                            normals.Add(cornerNormal[i] >= 0 ? vn[cornerNormal[i]] : faceNormal);
-                            current.Add(first);
-                            current.Add(first + 1);
-                            current.Add(first + 2);
-                        }
-                        break;
-                }
-            }
-
-            Mesh mesh = new Mesh();
-            mesh.name = name;
-            mesh.hideFlags = HideFlags.DontSave;
-            mesh.SetVertices(positions);
-            mesh.SetNormals(normals);
-            mesh.subMeshCount = indices.Count;
-            used = new Material[indices.Count];
-            int sub = 0;
-            foreach (KeyValuePair<Paint, List<int>> pair in indices)
-            {
-                mesh.SetTriangles(pair.Value, sub, false);
-                used[sub] = Material(pair.Key);
-                sub++;
-            }
-            mesh.RecalculateBounds();
-            return mesh;
-        }
     }
 
     /// <summary>
-    /// Builds flat-shaded meshes from boxes, prisms and spikes, one submesh per palette
+    /// Builds flat-shaded meshes from boxes, one submesh per palette
     /// colour. Every face gets its own vertices so the shading stays faceted.
     /// </summary>
     public sealed class LowPolyMesh
@@ -256,76 +146,6 @@ namespace MarsSurvival.Tools
         public void Box(Vector3 centre, Vector3 size, Paint paint)
         {
             Box(centre, size, Quaternion.identity, paint);
-        }
-
-        /// <summary>An upright n-sided prism (post, tank, stem) standing on <paramref name="baseCentre"/>.</summary>
-        public void Prism(Vector3 baseCentre, float radius, float height, int sides, Quaternion rotation, Paint paint,
-                          float topRadius = -1f)
-        {
-            if (topRadius < 0f) topRadius = radius;
-            Vector3 up = rotation * Vector3.up;
-            Vector3 centre = baseCentre + up * (height * 0.5f);
-            Vector3 top = baseCentre + up * height;
-            Vector3[] low = new Vector3[sides];
-            Vector3[] high = new Vector3[sides];
-            for (int i = 0; i < sides; i++)
-            {
-                float a = (i + 0.5f) / sides * Mathf.PI * 2f;
-                Vector3 dir = rotation * new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                low[i] = baseCentre + dir * radius;
-                high[i] = top + dir * topRadius;
-            }
-            for (int i = 0; i < sides; i++)
-            {
-                int j = (i + 1) % sides;
-                Quad(low[i], low[j], high[j], high[i], centre, paint);
-                Triangle(baseCentre, low[i], low[j], centre, paint);
-                if (topRadius > 0f) Triangle(top, high[i], high[j], centre, paint);
-            }
-        }
-
-        /// <summary>A pointed spike (leaf, flag tip) from a small triangular base to a tip.</summary>
-        public void Spike(Vector3 baseCentre, Vector3 tip, float width, Paint paint)
-        {
-            Vector3 axis = (tip - baseCentre).normalized;
-            Vector3 side = Vector3.Cross(axis, Mathf.Abs(axis.y) > 0.9f ? Vector3.right : Vector3.up).normalized * width;
-            Vector3 other = Vector3.Cross(axis, side).normalized * width * 0.45f;
-            Vector3 a = baseCentre + side;
-            Vector3 b = baseCentre - side;
-            Vector3 c = baseCentre + other;
-            Vector3 inside = (a + b + c + tip) * 0.25f;
-            Triangle(a, b, tip, inside, paint);
-            Triangle(b, c, tip, inside, paint);
-            Triangle(c, a, tip, inside, paint);
-            Triangle(a, b, c, inside, paint);
-        }
-
-        /// <summary>
-        /// A chunky angular boulder: an icosahedron with jittered vertices, squashed and
-        /// rotated, like the terrain's procedural rocks.
-        /// </summary>
-        public void Boulder(Vector3 centre, float radius, float squash, float yaw, System.Random random, Paint paint)
-        {
-            float t = (1f + Mathf.Sqrt(5f)) * 0.5f;
-            Vector3[] v =
-            {
-                new Vector3(-1, t, 0), new Vector3(1, t, 0), new Vector3(-1, -t, 0), new Vector3(1, -t, 0),
-                new Vector3(0, -1, t), new Vector3(0, 1, t), new Vector3(0, -1, -t), new Vector3(0, 1, -t),
-                new Vector3(t, 0, -1), new Vector3(t, 0, 1), new Vector3(-t, 0, -1), new Vector3(-t, 0, 1),
-            };
-            Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
-            for (int i = 0; i < v.Length; i++)
-            {
-                Vector3 p = v[i].normalized * (0.8f + 0.35f * (float)random.NextDouble());
-                p.y *= squash;
-                v[i] = centre + rotation * (p * radius);
-            }
-            int[] f =
-            {
-                0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
-                3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1
-            };
-            for (int i = 0; i < f.Length; i += 3) Triangle(v[f[i]], v[f[i + 1]], v[f[i + 2]], centre, paint);
         }
 
         public Mesh ToMesh(string name, out Material[] usedMaterials)

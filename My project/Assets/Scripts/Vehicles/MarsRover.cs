@@ -10,7 +10,7 @@ namespace MarsSurvival.Vehicles
     /// <summary>
     /// A drivable battery rover. Walk up to it and press E to board; E again (when nearly
     /// stopped) steps out. W accelerates, S brakes and then reverses, A and D steer,
-    /// Space is the handbrake, the mouse orbits the chase camera.
+    /// Space is the handbrake, the mouse looks round the cabin (<see cref="RoverDriverView"/>).
     ///
     /// Driving: the rover follows the terrain under its four wheels (and any solid surface
     /// such as the outpost pad and ramps), pitching and rolling with the ground. Its pull
@@ -57,19 +57,13 @@ namespace MarsSurvival.Vehicles
         [Tooltip("Percent of the battery regained per second while parked in the hangar.")]
         public float rechargePercentPerSecond = 1.5f;
 
-        [Header("Boarding and camera")]
+        [Header("Boarding")]
         public float boardDistance = 7f;
-        [Tooltip("Chase camera distance (metres); the scroll wheel changes it between the limits below.")]
-        public float cameraDistance = 14f;
-        public float minCameraDistance = 7f;
-        public float maxCameraDistance = 30f;
 
         /// <summary>Forward speed in km/h; negative in reverse.</summary>
         public float SpeedKmh { get { return speed * 3.6f; } }
         public float BatteryKwh { get; private set; }
         public float BatteryPercent { get { return batteryCapacityKwh > 0f ? 100f * BatteryKwh / batteryCapacityKwh : 0f; } }
-        /// <summary>Kilometres a full battery lasts.</summary>
-        public float FullRangeKm { get { return batteryCapacityKwh / Mathf.Max(0.001f, consumptionKwhPerKm); } }
         public float RangeLeftKm { get { return BatteryKwh / Mathf.Max(0.001f, consumptionKwhPerKm); } }
         public float OdometerKm { get; private set; }
         public bool IsDriven { get { return driven; } }
@@ -98,7 +92,7 @@ namespace MarsSurvival.Vehicles
         private MarsRoverTracks tracks;
         private readonly float[] wheelGround = new float[4];
         private readonly float[] nextGround = new float[4];
-        private float cameraYaw, cameraPitch = 16f, baseFieldOfView = 70f, boomLength = -1f;
+        private float headYaw, baseFieldOfView = 70f;
         private bool playerNear;
         private string notice = "";
         private float noticeUntil;
@@ -286,19 +280,8 @@ namespace MarsSurvival.Vehicles
                 if (Input.GetKey(KeyCode.A)) steerInput -= 1f;
                 handbrakeHeld = Input.GetKey(KeyCode.Space);
                 crabHeld = Input.GetKey(KeyCode.C);
-                // The cursor is handled by the astronaut, exactly as on foot: captured with shift
-                // lock (and taken back cleanly after Escape or a menu), free without it, with the
-                // right mouse button turning the view and the pointer staying where it was clicked.
-                // Its mouse turn already includes the camera sensitivity setting.
-                if (player != null)
-                {
-                    Vector2 look = player.LookDelta;
-                    cameraYaw += look.x;
-                    cameraPitch = Mathf.Clamp(cameraPitch - look.y * 0.75f, 4f, 65f);
-                    float scroll = Input.mouseScrollDelta.y;
-                    if (player.ScrollFree && Mathf.Abs(scroll) > 0.01f)
-                        cameraDistance = Mathf.Clamp(cameraDistance * Mathf.Pow(0.88f, scroll), minCameraDistance, maxCameraDistance);
-                }
+                // The astronaut owns the cursor and the mouse turn, exactly as on foot; the mast head follows it.
+                if (player != null) headYaw += player.LookDelta.x;
             }
 #endif
             playerNear = !driven && player != null && player.IsReady && !player.IsDriving &&
@@ -323,9 +306,7 @@ namespace MarsSurvival.Vehicles
         {
             if (!player.BoardVehicle()) return;
             driven = true;
-            boomLength = -1f;
-            cameraYaw = 0f;
-            cameraPitch = 16f;
+            headYaw = 0f;
             if (player.ViewCamera != null) baseFieldOfView = player.ViewCamera.fieldOfView;
         }
 
@@ -532,10 +513,9 @@ namespace MarsSurvival.Vehicles
         private float look, brake;
         private Vector2 bend, bendSpeed;
 
-        /// <summary>Lamps, the driver, the mast that looks where you do, the dish that keeps facing home, and the whip aerials.</summary>
+        /// <summary>Lamps, the mast that looks where you do, the dish that keeps facing home, and the whip aerials.</summary>
         private void Gear(float throttle, bool handbrakeHeld, float dt)
         {
-            if (parts.driver.activeSelf != driven) parts.driver.SetActive(driven);
             bool on = headlights != null && headlights.enabled, braking = driven && (handbrakeHeld || throttle * speed < -0.1f);
             brake = Mathf.MoveTowards(brake, braking ? 1f : 0f, 8f * dt);
             parts.lamps.SetColor("_EmissionColor", new Color(1f, 0.95f, 0.85f) * (on ? 7f : driven ? 1.6f : 0f));
@@ -546,7 +526,7 @@ namespace MarsSurvival.Vehicles
             Color glow = new Color(1f, 0.72f, 0.45f) * (dark ? 0.11f : 0f);
             parts.inside.SetColor("_EmissionColor", glow); parts.seats.SetColor("_EmissionColor", glow * 0.4f);
 
-            float wanted = driven ? Mathf.Clamp(Mathf.DeltaAngle(0f, cameraYaw + steer * 0.6f), -110f, 110f) : 38f * Mathf.Sin(Time.time * 0.21f) * Mathf.SmoothStep(0f, 1f, Mathf.PingPong(Time.time * 0.13f, 1f));
+            float wanted = driven ? Mathf.Clamp(Mathf.DeltaAngle(0f, headYaw + steer * 0.6f), -110f, 110f) : 38f * Mathf.Sin(Time.time * 0.21f) * Mathf.SmoothStep(0f, 1f, Mathf.PingPong(Time.time * 0.13f, 1f));
             look = Mathf.MoveTowardsAngle(look, wanted, 70f * dt);
             parts.mast.localRotation = Quaternion.Euler(0f, look, 0f);
             parts.dish.rotation = Quaternion.Euler(0f, 145f, 0f);
@@ -597,46 +577,11 @@ namespace MarsSurvival.Vehicles
 
         // ------------------------------------------------------------------ camera and HUD
 
-        private float followHeading;
-
         private void LateUpdate()
         {
             if (!driven || player == null || player.ViewCamera == null) return;
             Camera cam = player.ViewCamera;
-            float u = Units;
-            Vector3 target = transform.position + Vector3.up * 1.7f * u;
-            // The camera swings round a little after the rover, and leans into its turns.
-            followHeading = boomLength < 0f || !MarsTrainer.UI.CameraPrefs.Effects ? heading : Mathf.LerpAngle(followHeading, heading, 1f - Mathf.Exp(-7f * Time.deltaTime));
-            MarsSurvival.Interaction.MarsCameraFeel.Lean = -corner * 0.45f;
-            Quaternion orbit = Quaternion.Euler(cameraPitch, followHeading + cameraYaw, 0f);
-            Vector3 back = -(orbit * Vector3.forward);
-            float wanted = cameraDistance * u;
-            // Pull in at once when a building or the outpost is between the camera and the rover,
-            // and ease back out, so the camera never sits inside walls and does not pop.
-            // The outpost's roofs are one-sided mesh colliders; seen from a module's open end the
-            // ray only meets their inner faces, so back faces must count here.
-            float allowed = wanted;
-            bool backfaces = Physics.queriesHitBackfaces;
-            Physics.queriesHitBackfaces = true;
-            for (int pass = 0; pass < 2; pass++)
-            {
-                int count = pass == 0
-                    ? Physics.SphereCastNonAlloc(target, 0.3f * u, back, hits, wanted, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                    : Physics.RaycastNonAlloc(target, back, hits, wanted, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-                for (int i = 0; i < count; i++)
-                {
-                    if (hits[i].collider == null || hits[i].collider.transform.IsChildOf(transform)) continue;
-                    if (terrain != null && hits[i].collider.transform.IsChildOf(terrain.transform)) continue;
-                    if (hits[i].distance > 0f) allowed = Mathf.Min(allowed, Mathf.Max(0f, hits[i].distance - 0.3f * u));
-                }
-            }
-            Physics.queriesHitBackfaces = backfaces;
-            if (boomLength < 0f || allowed <= boomLength) boomLength = allowed;
-            else boomLength = Mathf.Min(allowed, boomLength + 20f * u * Time.deltaTime);
-            Vector3 position = target + back * boomLength;
-            float floor = terrain.GetGroundY(position) + 0.6f * u;
-            if (position.y < floor) position.y = floor;
-            cam.transform.SetPositionAndRotation(position, Quaternion.LookRotation(target - position, Vector3.up));
+            MarsCameraFeel.Lean = -corner * 0.45f;     // leaning into the turns
             // A wider view at speed.
             float fraction = Mathf.Clamp01(Mathf.Abs(speed) / (maxSpeedKmh / 3.6f));
             cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, baseFieldOfView + 14f * fraction, 1f - Mathf.Exp(-4f * Time.deltaTime));

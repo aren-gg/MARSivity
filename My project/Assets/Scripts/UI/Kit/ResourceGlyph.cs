@@ -149,28 +149,12 @@ namespace MarsTrainer.UI
                 default:return GameConstants.UiCopper;
             }
         }
-        public static ResourceSymbol ForLabel(string label)
-        {
-            if(label.StartsWith("Health"))return ResourceSymbol.Health;
-            if(label.StartsWith("Water"))return ResourceSymbol.Water;
-            if(label.StartsWith("Food"))return ResourceSymbol.Food;
-            if(label.StartsWith("Rest"))return ResourceSymbol.Rest;
-            if(label.StartsWith("Air"))return ResourceSymbol.Air;
-            if(label.StartsWith("Battery"))return ResourceSymbol.Power;
-            return ResourceSymbol.Radiation;
-        }
         public static ResourceGlyph Create(Transform parent, ResourceSymbol symbol, float diameter)
         {
             var rect=StatBar.Frame(parent,symbol+" badge",0,.5f,0,.5f);
             rect.pivot=new Vector2(0,.5f); rect.sizeDelta=Vector2.one*diameter;
             rect.anchoredPosition=new Vector2(GameConstants.UiBadgeInset,0);
             var icon=rect.gameObject.AddComponent<ResourceGlyph>(); icon.Symbol=symbol; icon.raycastTarget=false; return icon;
-        }
-        public static void Decorate(Button button, ResourceSymbol symbol)
-        {
-            Create(button.transform,symbol,GameConstants.UiBadgeDiameter);
-            var text=button.GetComponentInChildren<TMPro.TMP_Text>();
-            var rect=text.rectTransform; rect.offsetMin=new Vector2(GameConstants.UiBadgeDiameter+GameConstants.UiBadgeInset,0);
         }
     }
 }

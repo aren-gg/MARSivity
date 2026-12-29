@@ -6,23 +6,19 @@ namespace MarsSurvival.Interaction
 {
     /// <summary>
     /// The astronaut's marks on open ground: a boot print and a puff of dust where each foot comes down, a
-    /// small kick at take-off and a burst on landing. Steps are read from the animated feet, so prints
-    /// land where the boots do. Prints fade after <see cref="Life"/> seconds; the oldest are reused.
+    /// small kick at take-off and a burst on landing. Steps follow the astronaut's stride, in
+    /// time with the head bob and the arms. Prints fade after <see cref="Life"/> seconds; the oldest are reused.
     /// </summary>
-    [DefaultExecutionOrder(200)]   // after the body has been posed for the frame
+    [DefaultExecutionOrder(200)]   // after the astronaut has moved
     public sealed class MarsFootprints : MonoBehaviour
     {
         public const float Life = 90f;
         private const int Capacity = 400;
         private const float HalfWidth = 0.12f, HalfLength = 0.24f;   // the quad: the sole plus its raised rim
 
-        private sealed class Step
-        {
-            public float reach, furthest = -10f, nearest = 10f, height;
-            public bool descending;
-        }
+        private const float HipHalf = 0.13f;                          // each boot's distance from the midline
 
-        private readonly Step[] steps = { new Step(), new Step() };
+        private int standing = -1;                                    // the boot that came down last: 0 left, 1 right
         private MarsAstronautPlayer player;
         private Mesh mesh;
         private Material material;
@@ -73,14 +69,14 @@ namespace MarsSurvival.Interaction
             lastPosition = transform.position;
             if (dt <= 0f) return;
             // Driving, sitting, or put somewhere else: nothing touches the ground.
-            if (player.IsDriving || player.IsSeated || moved.sqrMagnitude > 4f) { wasGrounded = true; fallSpeed = 0f; Forget(); return; }
+            if (player.IsDriving || player.IsSeated || moved.sqrMagnitude > 4f) { wasGrounded = true; fallSpeed = 0f; standing = -1; return; }
 
             bool grounded = player.IsGrounded;
             if (!grounded)
             {
                 if (wasGrounded && moved.y > 0f) TakeOff();
                 fallSpeed = Mathf.Max(fallSpeed, -moved.y / dt);
-                Forget();
+                standing = -1;
             }
             else if (!wasGrounded)
             {
@@ -91,39 +87,24 @@ namespace MarsSurvival.Interaction
             {
                 moved.y = 0f;
                 float speed = moved.magnitude / dt;
-                if (speed > 0.4f) { Walk(0, moved / (speed * dt), speed, dt); Walk(1, moved / (speed * dt), speed, dt); }
-                else Forget();
+                if (speed > 0.4f) Walk(moved / (speed * dt), speed);
+                else standing = -1;
             }
             wasGrounded = grounded;
         }
 
-        private void Forget() { foreach (Step s in steps) { s.furthest = -10f; s.nearest = 10f; s.descending = false; } }
-
-        /// <summary>
-        /// A step: the foot swings ahead of the body, reaches its furthest point, then comes down. It has landed
-        /// once it stops dropping after that point.
-        /// </summary>
-        private void Walk(int side, Vector3 heading, float speed, float dt)
+        /// <summary>A step: the left boot lands as the stride passes 0, the right as it passes pi, each a little ahead of the body.</summary>
+        private void Walk(Vector3 heading, float speed)
         {
-            Transform foot = player.Body != null ? player.Body.Foot(side == 1) : null;
-            if (foot == null) return;
-            Step s = steps[side];
-            Vector3 offset = foot.position - transform.position;
-            float reach = Vector3.Dot(offset, heading), drop = (s.height - offset.y) / dt;
-            s.height = offset.y;
-            if (reach > s.reach) { s.furthest = Mathf.Max(s.furthest, reach); }
-            else
-            {
-                if (s.furthest - s.nearest > 0.2f) { s.descending = true; s.nearest = 10f; }
-                s.furthest = -10f;
-            }
-            if (reach < s.reach) s.nearest = Mathf.Min(s.nearest, reach);
-            s.reach = reach;
-            if (!s.descending || drop > 0.25f) return;
-            s.descending = false;
+            int side = player.StridePhase < Mathf.PI ? 0 : 1;
+            if (side == standing) return;
+            bool first = standing < 0;      // just set off: both boots are still where they stood
+            standing = side;
+            if (first) return;
 
             float run = Mathf.InverseLerp(player.walkSpeed, player.sprintSpeed, speed);
-            bool soil = MarsGroundDust.IsSoil(player.terrain, foot.position, transform, out Vector3 point, out Vector3 normal);
+            Vector3 foot = transform.position + heading * Mathf.Lerp(0.30f, 0.42f, run) + transform.right * (side == 1 ? HipHalf : -HipHalf);
+            bool soil = MarsGroundDust.IsSoil(player.terrain, foot, transform, out Vector3 point, out Vector3 normal);
             MarsSoundscape.Step(Under(soil), Mathf.Lerp(0.6f, 1f, run));
             if (!soil) return;
             Print(point, normal, side == 1, Mathf.Lerp(0.85f, 1f, run));
@@ -154,7 +135,7 @@ namespace MarsSurvival.Interaction
             MarsGroundDust.Burst(point, normal, Mathf.InverseLerp(1f, 6f, speed));
             for (int side = 0; side < 2; side++)
             {
-                Vector3 at = transform.position + transform.right * (side == 1 ? 0.13f : -0.13f);
+                Vector3 at = transform.position + transform.right * (side == 1 ? HipHalf : -HipHalf);
                 if (MarsGroundDust.IsSoil(player.terrain, at, transform, out point, out normal)) Print(point, normal, side == 1, 1f);
             }
         }

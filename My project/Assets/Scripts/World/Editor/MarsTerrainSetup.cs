@@ -62,9 +62,6 @@ namespace MarsSurvival.World.EditorTools
                 camera = cameraObject.AddComponent<Camera>();
                 cameraObject.AddComponent<AudioListener>();
             }
-            MarsTerrainFlyCamera fly = camera.GetComponent<MarsTerrainFlyCamera>();
-            if (fly == null) fly = camera.gameObject.AddComponent<MarsTerrainFlyCamera>();
-            fly.terrain = terrain;
             terrain.viewer = camera.transform;
 
             // Place the camera above the landing site, looking toward Mount Sharp (south-east).

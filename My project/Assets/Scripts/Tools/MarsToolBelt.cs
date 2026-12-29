@@ -43,7 +43,6 @@ namespace MarsSurvival.Tools
         public float FlashAt { get; private set; } = -10f;
         public float SwitchedAt { get; private set; } = -10f;
         public Camera ViewCamera { get; private set; }
-        public bool Zoomed { get; set; }
 
         /// <summary>True when tool <paramref name="index"/> is in the hotbar: picked up from the shed, or a crop you have harvested.</summary>
         public bool Carried(int index)
@@ -106,7 +105,6 @@ namespace MarsSurvival.Tools
         private Transform viewRoot;
         private Transform[] pivots;
         private Transform[] models;
-        private MarsAstronautBody body;
         private Transform helmetMount;
         private MeshRenderer lampRenderer;
         private Material[] lensOff, lensOn;
@@ -116,7 +114,6 @@ namespace MarsSurvival.Tools
         private float lostFor;
         private float workTime;
         private float kick;
-        private float baseFov = -1f;
         private Bounds[] sizes;             // each model as it is held, in its pivot's space (metres)
         private Vector3 takenFrom;          // where the item just picked up was (world)
         private float takenAt = -10f;
@@ -214,7 +211,6 @@ namespace MarsSurvival.Tools
                 Readout = null;
             }
             UpdateWork();
-            UpdateZoom();
         }
 
         // The astronaut moves the camera in its own Update; animating the held tool afterwards
@@ -239,7 +235,6 @@ namespace MarsSurvival.Tools
             }
             if (viewRoot != null) viewRoot.gameObject.SetActive(active);
             if (lamp != null) lamp.enabled = lampOn && active;
-            if (!active) RestoreFov();
         }
 
         // ------------------------------------------------------------------ input and work
@@ -514,7 +509,6 @@ namespace MarsSurvival.Tools
 
             BuildLamp(cam);
 
-            baseFov = -1f;
             SwitchedAt = Time.unscaledTime;
             basePosition = HoldPosition(Current.Pose) + Current.ViewOffset;
             baseAngles = Vector3.zero;
@@ -678,11 +672,11 @@ namespace MarsSurvival.Tools
 
         /// <summary>
         /// Puts the gloves on what is held. The tool is posed first, then the arms follow it, so hand and handle never
-        /// part. The body gets the same pose for its shadow.
+        /// part.
         /// </summary>
         private void HoldInHand()
         {
-            if (pivots == null || Zoomed || player == null) return;
+            if (pivots == null || player == null) return;
             FirstPersonArms arms = player.Arms;
             Transform pivot = pivots[Selected], model = models[Selected];
             MarsTool tool = Current;
@@ -703,10 +697,6 @@ namespace MarsSurvival.Tools
                 arms.Hold(true, pivot.position, model.TransformDirection(tool.Thumb), 1f);
                 if (tool.SecondGrip.HasValue) arms.Hold(false, model.TransformPoint(tool.SecondGrip.Value), model.TransformDirection(tool.SecondThumb), 0.95f);
             }
-
-            if (body == null) body = player.GetComponentInChildren<MarsAstronautBody>();
-            if (body == null || !body.IsBuilt || !body.gameObject.activeInHierarchy) return;
-            body.ReachArm(true, pivot.position, model.TransformDirection(tool.Thumb), body.transform.TransformPoint(new Vector3(0.62f, 0.95f, -0.12f)));
         }
 
         /// <summary>A crop too big for one palm.</summary>
@@ -771,7 +761,7 @@ namespace MarsSurvival.Tools
             if (lamp == null || models == null) return;
             // The lamp only shines while it is in the hotbar (picked up from its rack).
             if (lampOn && !Carried(System.Array.IndexOf(MarsTool.Order, "work_lamp"))) lampOn = false;
-            bool inHand = Current is WorkLamp && !Zoomed && CurrentCarried;
+            bool inHand = Current is WorkLamp && CurrentCarried;
             Transform mount = inHand ? models[Selected] : helmetMount;
             if (lamp.transform.parent != mount) lamp.transform.SetParent(mount, false);
             if (inHand)
@@ -862,21 +852,5 @@ namespace MarsSurvival.Tools
             if (tier != null && tier.CanWrite) tier.SetValue(data, 2, null); // 0 low, 1 medium, 2 high
         }
 
-
-        private void UpdateZoom()
-        {
-            if (ViewCamera == null) return;
-            if (baseFov < 0f) baseFov = ViewCamera.fieldOfView;
-            float goal = Zoomed ? baseFov * 0.4f : baseFov;
-            ViewCamera.fieldOfView = Mathf.Lerp(ViewCamera.fieldOfView, goal, 1f - Mathf.Exp(-12f * Time.deltaTime));
-            if (viewRoot != null) viewRoot.gameObject.SetActive(!Zoomed);
-        }
-
-        private void RestoreFov()
-        {
-            Zoomed = false;
-            if (ViewCamera != null && baseFov > 0f) ViewCamera.fieldOfView = baseFov;
-            baseFov = -1f;
-        }
     }
 }

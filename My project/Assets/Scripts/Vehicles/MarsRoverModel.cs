@@ -55,7 +55,6 @@ namespace MarsSurvival.Vehicles
             public Transform[] whips = new Transform[2];
             /// <summary>The driver's yoke, at the end of its column. Turns about <see cref="ColumnAxis"/>.</summary>
             public Transform yoke;
-            public GameObject driver;
             public Material lamps, tail, cabin, inside, seats;
         }
 
@@ -78,10 +77,6 @@ namespace MarsSurvival.Vehicles
             hull.localPosition = Vector3.down * WheelRadius;
             near.Add(Part(shop, "Body", hull)); middle.Add(Part(shop, "Body_1", hull)); far.Add(Part(shop, "Body_2", hull));
             foreach (var list in new[] { near, middle, far }) list.Add(Part(shop, "Glass", hull));
-            Renderer driver = Part(shop, "Driver", hull);
-            parts.driver = driver.transform.parent.gameObject;
-            parts.driver.SetActive(false);
-            near.Add(driver); middle.Add(driver);
 
             parts.mast = Group("Mast head", hull); parts.mast.localPosition = new Vector3(0f, 2.745f, 0.86f);
             parts.dish = Group("Dish", hull); parts.dish.localPosition = new Vector3(0.62f, 2.53f, -1.95f);

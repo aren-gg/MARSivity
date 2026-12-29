@@ -628,13 +628,6 @@ namespace MarsSurvival.World
             return map.SampleFacetedY(localX, localZ, config.StrideForLod(0));
         }
 
-        /// <summary>Snaps a world position onto the visible ground.</summary>
-        public Vector3 SnapToGround(Vector3 worldPosition)
-        {
-            worldPosition.y = GetGroundY(worldPosition);
-            return worldPosition;
-        }
-
         /// <summary>
         /// Real Mars ground elevation in metres below a world position, relative to the
         /// dataset's vertical reference (see <see cref="MarsTerrainMetadata.verticalReference"/>).

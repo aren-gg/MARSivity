@@ -147,11 +147,6 @@ namespace MarsSurvival.Tools
             return Mathf.RoundToInt(Mathf.Clamp01(fraction) * 100f) + "%";
         }
 
-        protected static ToolAction NotHere(ToolTarget target, string what)
-        {
-            return target.Hit ? ToolAction.No(what) : null;
-        }
-
         // ------------------------------------------------------------ outpost mission helpers
 
         protected static MarsMissionController M { get { return MarsMissionController.Instance; } }

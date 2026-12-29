@@ -1,6 +1,6 @@
 // The astronaut's suit. Cloth: a ripstop weave up close, soft creases, and the pale sheen of its fuzz. Hard parts:
 // clear lacquer, scratches, bare metal showing on worn edges. The gold visor mirrors the sky, the ground and your own
-// shadow. Dust gathers on the boots and knees first, then on whatever faces up (_MarsSuitDust, AstronautRig).
+// shadow. Dust gathers on the boots and knees first, then on whatever faces up (_MarsSuitDust, SuitMaterials).
 // The mesh carries baked shading data in its vertex colours: r open sky, g sharp outer edges, b where dust sticks.
 Shader "Mars/Suit"
 {

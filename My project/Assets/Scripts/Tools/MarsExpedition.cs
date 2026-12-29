@@ -103,16 +103,6 @@ namespace MarsSurvival.Tools
 
         public float Reach { get { return Units(reachMeters); } }
 
-        public Vector3 PlayerPosition
-        {
-            get
-            {
-                if (player == null) player = FindObjectOfType<MarsAstronautPlayer>();
-                if (player != null) return player.transform.position;
-                return Camera.main != null ? Camera.main.transform.position : Vector3.zero;
-            }
-        }
-
         public static float FlatDistance(Vector3 a, Vector3 b)
         {
             a.y = 0f;

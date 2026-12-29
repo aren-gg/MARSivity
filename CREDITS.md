@@ -50,13 +50,8 @@ Made for the NASA Space Apps Challenge 2026.
 
 - **Astronaut (NASA 3D Resources)**  
   NASA 3D Resources; model by DigitalSpace Corporation.  
-  Used for: The astronaut's EVA suit and sealed helmet, detailed in Blender after "Astronaut by Jungle Jim" (Sketchfab, CC BY 4.0, <https://sketchfab.com/3d-models/astronaut-by-jungle-jim-c775a977606a4e4e990afe783c6bc845>) as design reference.  
+  Used for: The astronaut's EVA suit, detailed in Blender after "Astronaut by Jungle Jim" (Sketchfab, CC BY 4.0, <https://sketchfab.com/3d-models/astronaut-by-jungle-jim-c775a977606a4e4e990afe783c6bc845>) as design reference.  
   Source: <https://science.nasa.gov/3d-resources/astronaut/>
-
-- **CMU Graphics Lab Motion Capture Database**  
-  Carnegie Mellon University (<http://mocap.cs.cmu.edu/>), created with funding from NSF EIA-0196217; BVH conversion by Bruce Hahne (<https://github.com/meshula/cmu-mocap>). Free for research and commercial use.  
-  Used for: The astronaut's idle, walk, run, sprint and jump motion (subjects 16 and 82), worn through a suit filter, retargeted onto the suit in Blender.  
-  Source: <http://mocap.cs.cmu.edu/>
 
 - **Globe of Mars in the hub**  
   Drawn by tools/mars_globe.py from the published positions and sizes of the great landforms (IAU Gazetteer of Planetary Nomenclature; lowlands after Andrews-Hanna et al., Nature 453, 2008). Small craters are random: it is a likeness, not measured data. It uses the layout of the MOLA grid megt90n000cb.img, which can replace it.  

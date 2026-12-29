@@ -85,11 +85,6 @@ namespace MarsSurvival.World
             return (elevationMeters - BaseElevation) * YPerMeter;
         }
 
-        public float YToElevation(float y)
-        {
-            return y / YPerMeter + BaseElevation;
-        }
-
         /// <summary>Local X/Z to fractional grid coordinates.</summary>
         public void LocalToGrid(float x, float z, out float gx, out float gz)
         {

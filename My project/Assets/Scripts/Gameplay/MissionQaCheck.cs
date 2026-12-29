@@ -617,12 +617,12 @@ namespace MarsSurvival.Gameplay
             Check(chair != null && chair.kind == MarsTaskTarget.Kind.Seat && chairLabel == "sit down", "Looking at the console chair offers E to sit", chairLabel ?? "nothing");
             player.Sit();
             yield return new WaitForSecondsRealtime(1.2f);
-            Vector3 seatedAt = outpost.transform.InverseTransformPoint(player.Body.transform.position);
+            Vector3 seatedAt = outpost.transform.InverseTransformPoint(player.Posture.position);
             Check(player.IsSeated && seatedAt.y < -0.2f && Mathf.Abs(seatedAt.x - MarsWorldTasks.SeatPoint.x) < 0.2f, "Sitting lowers the astronaut onto the chair", seatedAt.ToString("F2"));
             Shot("sitting");
             player.Sit();
             yield return new WaitForSecondsRealtime(1.2f);
-            Check(!player.IsSeated && player.Body.transform.localPosition.sqrMagnitude < 1e-4f, "E again stands you back up");
+            Check(!player.IsSeated && player.Posture.localPosition.sqrMagnitude < 1e-4f, "E again stands you back up");
             // Sleep runs time to the morning.
             Place(RoomCentre(MarsOutpostBuilder.Storage), RoomCentre(MarsOutpostBuilder.Storage) + Vector3.forward); yield return Frames(3);
             Place(Floor(-14.8f, 1.2f), MarsWorldTasks.World(new Vector3(-14.8f, 0.7f, 2.7f))); yield return Frames(3);
@@ -639,7 +639,7 @@ namespace MarsSurvival.Gameplay
             Shot("sleep_on_edge");
             yield return new WaitForSecondsRealtime(1.4f);
             Shot("sleep_lying");
-            Transform sleeper = player.Body.transform;
+            Transform sleeper = player.Posture;
             Check(Mathf.Abs(Vector3.Dot(sleeper.up, Vector3.up)) < 0.3f && MarsOutpostBuilder.Storage.Contains(outpost.transform.InverseTransformPoint(sleeper.position).x, outpost.transform.InverseTransformPoint(sleeper.position).z),
                 "Asleep, the astronaut lies in the crew bunk", sleeper.up.ToString("F2"));
             mission.Wake();

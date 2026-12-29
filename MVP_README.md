@@ -23,11 +23,10 @@ Play opens on the home screen: the camera slowly circles the starting area (or t
 | Left Shift + W | Sprint (29 km/h) |
 | Space | Jump (Mars gravity) |
 | E | Board the rover when standing next to it; step out when nearly stopped |
-| In the rover | W accelerate, S brake then reverse, A / D steer, Space handbrake, mouse orbits the camera |
+| In the rover | W accelerate, S brake then reverse, A / D steer, Space handbrake, mouse looks round the cabin |
 | 1 – 9, 0 | Pick a tool (the mouse wheel also works) |
 | Left mouse | Use the tool. One click starts a job; it finishes by itself while you keep aiming at the same thing |
 | R | The tool's extra action (camera zoom, ask the radio for the nearest survey site) |
-| F2 | Switch between the astronaut and the free inspection camera (W A S D, Q / E, right mouse to look, Shift faster, scroll wheel changes speed) |
 | F5–F9 | Clear, Solar Flare, Dust Storm, Heat Storm, Cold Night, for testing (the schedule takes over again after 45 s) |
 | ] / [ | Step the Mars clock one hour forward / back |
 | F3 | Terrain data panel |

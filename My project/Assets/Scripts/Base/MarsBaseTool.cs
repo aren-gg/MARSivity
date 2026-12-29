@@ -73,21 +73,9 @@ namespace MarsSurvival.Base
         {
             switch (id)
             {
-                case "comm_radio": return "Radio";
-                case "dosimeter": return "Radiation Dosimeter";
-                case "oxygen_canister": return "Oxygen Canister";
                 case "work_lamp": return "Lamp";
-                case "multimeter": return "Energy Meter";
-                case "power_wrench": return "Field Wrench";
-                case "panel_brush": return "Panel Duster";
                 case "hydro_sprayer": return "Sprayer";
                 case "regolith_shovel": return "Shovel";
-                case "rock_hammer": return "Rock Hammer";
-                case "core_drill": return "Core Drill";
-                case "sample_scoop": return "Sample Scoop";
-                case "sample_canisters": return "Sample Canister Rack";
-                case "survey_camera": return "Survey Camera";
-                case "survey_flag": return "Survey Marker";
                 default: return id;
             }
         }
@@ -97,16 +85,10 @@ namespace MarsSurvival.Base
         {
             switch (id)
             {
-                case "comm_radio": return "command hub, storm shelter or lab";
-                case "dosimeter": return "command hub, medical bay or storm shelter";
-                case "oxygen_canister": return "life support, medical bay or lab";
                 case "work_lamp": return "in the greenhouse";
-                case "multimeter":
-                case "power_wrench":
-                case "panel_brush": return "energy room";
                 case "hydro_sprayer":
                 case "regolith_shovel": return "in the greenhouse";
-                default: return "EVA prep and sample lab";
+                default: return "";
             }
         }
     }

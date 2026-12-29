@@ -5,9 +5,9 @@ namespace MarsSurvival.Vehicles
 {
     /// <summary>
     /// The rover from the driver's seat: the eyes ride on the sprung hull, the mouse looks round the cabin and both
-    /// gloves hold the steering wheel and turn with it. The cabin is <see cref="RoverCockpit"/>. It has the last word over the chase camera in <see cref="MarsRover"/>.
+    /// gloves hold the steering wheel and turn with it. The cabin is <see cref="RoverCockpit"/>.
     /// </summary>
-    [DefaultExecutionOrder(50)]     // after the rover has placed its camera and the wheel has turned, before the arms are posed
+    [DefaultExecutionOrder(50)]     // after the rover has moved and the wheel has turned, before the arms are posed
     public sealed class RoverDriverView : MonoBehaviour
     {
         private MarsAstronautPlayer player;
@@ -27,9 +27,6 @@ namespace MarsSurvival.Vehicles
             {
                 aboard = true; yaw = 0f; pitch = 10f;
                 if (cockpit != null) cockpit.Show(true);
-                // You are the driver: the figure in the seat is for when the rover is seen from outside.
-                Transform figure = Find(hull, "Driver");
-                if (figure != null) foreach (Renderer r in figure.GetComponentsInChildren<Renderer>(true)) r.forceRenderingOff = true;
             }
             Vector2 look = Time.deltaTime > 0f ? player.LookDelta : Vector2.zero;
             yaw = Mathf.Clamp(yaw + look.x, -140f, 140f);

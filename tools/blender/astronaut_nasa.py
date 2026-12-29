@@ -7,7 +7,7 @@ computer, dark gloves and soles, helmet lamps and a flag patch.
 
 build() leaves one object per part in outpost-local metres (feet at 0, facing -Y);
 build_astronaut() adds the sealed helmet and the skeleton, export_astronaut() writes
-Assets/Resources/Astronaut/Astronaut.fbx. Clips: astronaut_mocap.py.
+the suit; astronaut_suit.py uses its materials and small helpers.
 """
 import bpy, bmesh, math, os
 from mathutils import Vector, Matrix
