@@ -100,16 +100,17 @@ namespace MarsSurvival.Interaction
             else { drift = hipSpeed; spin = headSpeed; }
             still = !CameraPrefs.Effects;
             Pose from = now; from.at = 0f;
-            float turn = Quaternion.Angle(from.head, Face(52f, 38f)), walk = Vector3.Distance(from.hips, new Vector3(-14.55f, 1f, 2.42f));
+            float turn = Quaternion.Angle(from.head, Face(54f, 40f)), walk = Vector3.Distance(from.hips, new Vector3(-14.80f, 1f, 2.42f));
             float t = Mathf.Clamp(Mathf.Max(walk / 1.35f, turn / 62f), 0.7f, 2.2f);
             poses.Clear();
             poses.Add(from);
-            poses.Add(new Pose(t, new Vector3(-14.55f, 1.00f, 2.42f), Face(60f, 8f), Face(52f, 38f)));            // at the edge, looking at the bed
-            poses.Add(new Pose(t + 0.70f, new Vector3(-14.58f, 0.80f, 2.70f), Face(100f, 30f), Face(68f, 48f)));  // hips back and down, eyes on the hand that takes the weight
-            poses.Add(new Pose(t + 1.30f, new Vector3(-14.62f, 0.62f, 2.98f), Face(116f, 12f), Face(92f, 35f)));  // sitting
-            poses.Add(new Pose(t + 2.10f, new Vector3(-14.76f, 0.64f, 3.22f), Face(98f, -14f), Face(102f, -4f)));   // legs in
-            poses.Add(new Pose(t + 2.90f, new Vector3(-14.82f, 0.63f, 3.31f), Face(98f, -48f, -8f), Face(104f, -32f, -5f)));  // back on one elbow
-            poses.Add(new Pose(t + 3.65f, Lying.hips, Lying.back, Lying.head));
+            poses.Add(new Pose(t, new Vector3(-14.80f, 1.00f, 2.42f), Face(60f, 10f), Face(54f, 40f)));           // at the edge, looking at the bed
+            poses.Add(new Pose(t + 0.70f, new Vector3(-14.94f, 0.80f, 2.68f), Face(115f, 36f), Face(50f, 48f)));  // hips back and down, eyes on the hand that takes the weight
+            poses.Add(new Pose(t + 1.30f, new Vector3(-14.98f, 0.62f, 2.90f), Face(130f, 32f), Face(53f, 44f)));  // sitting, leaning on it
+            poses.Add(new Pose(t + 1.60f, new Vector3(-14.98f, 0.60f, 2.91f), Face(130f, 35f), Face(54f, 46f)));  // a moment with all the weight on it
+            poses.Add(new Pose(t + 2.45f, new Vector3(-14.86f, 0.64f, 3.22f), Face(98f, -14f), Face(102f, -4f)));   // legs in
+            poses.Add(new Pose(t + 3.25f, new Vector3(-14.84f, 0.63f, 3.31f), Face(98f, -48f, -8f), Face(104f, -32f, -5f)));  // back on one elbow
+            poses.Add(new Pose(t + 4.00f, Lying.hips, Lying.back, Lying.head));
             stage = Stage.GoingIn; clock = 0f; pace = 1f; quick = false;
             t = Unhurried();
             moveEnds = still ? FadeSeconds * 2f + 0.5f : t + HeadLag;
@@ -195,6 +196,9 @@ namespace MarsSurvival.Interaction
             Hands(frame, origin, scale, dt);
             ShowEyes(dt);
         }
+
+        /// <summary>Called instead of <see cref="Step"/> while the game is paused: the hands stay where they are, or they would be gone when it goes on.</summary>
+        public void Wait() { if (Active) Hands(Frame, Origin, Scale, 0f); }
 
         private void MovingStep(float dt)
         {
@@ -342,14 +346,16 @@ namespace MarsSurvival.Interaction
             Vector3 On(float x, float z) { return origin + frame * new Vector3(x, 0.545f, z) * scale; }
             Vector3 Way(float x, float z) { return frame * new Vector3(x, 0f, z).normalized; }
             float t = stage == Stage.GettingUp ? Mathf.Max(0f, clock - wakeHold) * pace : clock;
-            if (stage == Stage.GoingIn && poses.Count > 4)
+            if (stage == Stage.GoingIn && poses.Count > 6)
             {
-                // Poses: 1 at the edge, 2 going down, 3 sitting, 4 legs in, 5 on one elbow, 6 lying.
+                // Poses: 1 at the edge, 2 going down, 3 sitting, 4 a moment, 5 legs in, 6 on one elbow, 7 lying.
                 // The near hand goes to the mattress first; the other takes the weight behind as the legs come in.
-                if (t > poses[1].at - 0.35f && t < poses[3].at + 0.3f) arms.Hold(false, On(-14.12f, 2.98f), Way(0.25f, -1f), 0.10f);
-                if (t > poses[2].at && t < poses[5].at - 0.3f) arms.Hold(true, On(-15.02f, 3.05f), Way(1f, 0.2f), 0.10f);
-                if (t >= poses[4].at - 0.1f) arms.Hold(false, On(-14.35f, 3.20f), Way(0f, -1f), 0.3f);
-                if (t >= poses[5].at - 0.2f) arms.Hold(true, On(-14.45f, 3.05f), Way(0f, 1f), 0.3f);
+                // It comes down as the hips do and lands flat, the fingers toward the wall: far enough out that the glove is seen, not only the cuff.
+                if (t > poses[1].at && t < poses[4].at + 0.3f)
+                    arms.Hold(false, On(-14.34f, 3.03f) + frame * Vector3.up * (0.035f + 0.11f * (1f - Ease((t - poses[1].at) / (poses[3].at - poses[1].at)))) * scale, frame * Quaternion.Euler(30f, 100f, 0f) * Vector3.forward, 0.10f);
+                if (t > poses[4].at - 0.1f && t < poses[6].at - 0.3f) arms.Hold(true, On(-15.02f, 3.05f), Way(1f, 0.2f), 0.10f);
+                if (t >= poses[5].at - 0.1f) arms.Hold(false, On(-14.35f, 3.20f), Way(0f, -1f), 0.3f);
+                if (t >= poses[6].at - 0.2f) arms.Hold(true, On(-14.45f, 3.05f), Way(0f, 1f), 0.3f);
             }
             else if (stage == Stage.Asleep || stage == Stage.GettingUp && poses.Count > 5 && t < poses[1].at * 0.5f)
             {
@@ -374,7 +380,9 @@ namespace MarsSurvival.Interaction
             // With effects off the picture simply fades.
             lids.SetVector(LidsId, still ? new Vector4(0f, 0f, shut, 0f) : new Vector4(shut, bleary, dim, 0f));
             lids.SetColor(LidColourId, Color.Lerp(Color.black, new Color(0.085f, 0.030f, 0.020f), glow));
-            hint.alpha = Mathf.MoveTowards(hint.alpha, stage == Stage.GettingUp ? 0f : 1f, dt * 2.5f);
+            // Space works from the first step; it is said once you lie down, when nothing else is there to be seen.
+            bool lying = stage == Stage.Asleep || stage == Stage.GoingIn && clock > (still ? FadeSeconds : moveEnds - 0.2f);
+            hint.alpha = Mathf.MoveTowards(hint.alpha, lying ? 1f : 0f, dt * 2.5f);
             hint.transform.localScale = Vector3.one * HudPrefs.Scale;
             if (muffle == null)
             {

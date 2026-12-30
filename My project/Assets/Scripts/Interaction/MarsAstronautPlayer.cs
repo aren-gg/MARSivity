@@ -411,6 +411,7 @@ namespace MarsSurvival.Interaction
                 if (asleep && !mission.Paused && Input.GetKeyDown(KeyCode.Space)) mission.Wake();   // up early
 #endif
                 if (!mission.Paused && mission.IsRunning && Time.deltaTime > 0f) StepBunk(mission.Simulation.Asleep, Time.deltaTime);
+                else bunk.Wait();
                 return;
             }
             if (arms != null) arms.Show(!driving);
