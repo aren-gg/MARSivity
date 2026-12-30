@@ -170,6 +170,7 @@ namespace MarsSurvival.Interaction
             if (terrain != null) terrain.viewer = cam;
 
             arms = FirstPersonArms.Create(eye);
+            bunk = BunkSequence.Create(this);
             gameObject.AddComponent<MarsFootprints>().Init(this);
 
             LockCursor(true);
@@ -194,8 +195,8 @@ namespace MarsSurvival.Interaction
         private void PlaceCamera()
         {
             if (neck == null || eye == null || rig == null || viewCamera == null || viewCamera.transform.parent != rig) return;
-            rig.position = seat > 0f || sleep > 0f ? posture.TransformPoint(neck.localPosition) : neck.position;
-            rig.rotation = Quaternion.Euler(pitch, yaw, 0f);
+            rig.position = InBunk ? bunk.NeckPosition : seat > 0f ? posture.TransformPoint(neck.localPosition) : neck.position;
+            rig.rotation = InBunk ? bunk.HeadRotation : Quaternion.Euler(pitch, yaw, 0f);
             Transform cam = viewCamera.transform;
             cam.localPosition = EyeLocal; cam.localRotation = Quaternion.identity;
             eye.SetPositionAndRotation(cam.position, cam.rotation);
@@ -403,15 +404,16 @@ namespace MarsSurvival.Interaction
                 AnimateSeat(Time.deltaTime);
                 if (seated || seat > 0f) { velocity = Vector3.zero; PlaceCamera(); if (arms != null) arms.Step(Vector2.zero, velocity, phase, 0f, 0f, 0f, seat, Time.deltaTime); return; }
             }
-            if (arms != null) arms.Show(!driving && sleep <= 0f);
-            if (mission != null && mission.Simulation != null && (mission.Simulation.Asleep || sleep > 0f))
+            bool asleep = mission != null && mission.Simulation != null && mission.Simulation.Asleep;
+            if (asleep || InBunk)
             {
 #if ENABLE_LEGACY_INPUT_MANAGER
-                if (mission.Simulation.Asleep && Input.GetKeyDown(KeyCode.Space)) mission.Wake();   // jump out of bed
+                if (asleep && !mission.Paused && Input.GetKeyDown(KeyCode.Space)) mission.Wake();   // up early
 #endif
-                AnimateSleep(mission.Simulation.Asleep, Time.deltaTime);
-                if (mission.Simulation.Asleep) { velocity = Vector3.zero; PlaceCamera(); return; }
+                if (!mission.Paused && mission.IsRunning && Time.deltaTime > 0f) StepBunk(mission.Simulation.Asleep, Time.deltaTime);
+                return;
             }
+            if (arms != null) arms.Show(!driving);
             if (mission != null && mission.InputBlocked)
             {
                 // A menu or panel owns the cursor; re-capture it cleanly once it closes.
@@ -569,34 +571,26 @@ namespace MarsSurvival.Interaction
         }
 
         // ------------------------------------------------------------------ sleeping
-        private float sleep;   // 0 standing, 1 lying in the bunk
-        private const float SleepSeconds = 3f;
+        private BunkSequence bunk;
+        /// <summary>True from the first step toward the bunk until standing again: the view and the body are not the player's.</summary>
+        public bool InBunk { get { return bunk != null && bunk.Active; } }
+        /// <summary>True once the astronaut has been in the dark for a moment, so the night can pass.</summary>
+        public bool SoundAsleep { get { return bunk != null && bunk.SoundAsleep; } }
 
         /// <summary>
-        /// Getting into the crew bunk, in three beats: walk to the bunk's edge (first third), sit down on the
-        /// edge facing the room (second third), then swing the legs in and lie back with the head on the pillow
-        /// (last third). Waking plays it backwards. Only the posture moves; the astronaut itself stays where it
-        /// stood, so waking up puts you back there.
+        /// Runs <see cref="BunkSequence"/>. The astronaut itself stays where it stood, so getting up puts you back
+        /// there, looking out into the room.
         /// </summary>
-        private void AnimateSleep(bool asleep, float dt)
+        private void StepBunk(bool asleep, float dt)
         {
-            sleep = Mathf.MoveTowards(sleep, asleep ? 1f : 0f, dt / SleepSeconds);
-            Transform b = posture;
-            if (sleep <= 0f) { b.localPosition = Vector3.zero; b.localRotation = Quaternion.identity; return; }
-            var W = MarsSurvival.Gameplay.MarsWorldTasks.BedFeet;
-            Vector3 feet = MarsSurvival.Gameplay.MarsWorldTasks.World(W);
-            Vector3 edge = MarsSurvival.Gameplay.MarsWorldTasks.World(W + new Vector3(-0.75f, -0.62f, -0.95f));     // standing at the edge
-            Vector3 perch = MarsSurvival.Gameplay.MarsWorldTasks.World(W + new Vector3(-0.75f, -0.4f, -0.45f));    // sitting on the edge
-            Vector3 roomward = MarsSurvival.Gameplay.MarsWorldTasks.World(W + Vector3.back) - feet;
-            Vector3 headward = MarsSurvival.Gameplay.MarsWorldTasks.World(W + Vector3.left) - feet;   // toward the pillow
-            Quaternion facingBed = Quaternion.LookRotation(-roomward, Vector3.up), facingRoom = Quaternion.LookRotation(roomward, Vector3.up);
-            Quaternion lying = Quaternion.LookRotation(Vector3.up, headward);
-            float walk = Smooth(Mathf.Clamp01(sleep * 3f)), sit = Smooth(Mathf.Clamp01(sleep * 3f - 1f)), lie = Smooth(Mathf.Clamp01(sleep * 3f - 2f));
-            Vector3 at = Vector3.Lerp(transform.position, edge, walk);
-            at = Vector3.Lerp(at, perch, sit);
-            b.position = Vector3.Lerp(at, feet, lie);
-            Quaternion turn = Quaternion.Slerp(Quaternion.Slerp(transform.rotation, facingBed, walk), facingRoom, sit);
-            b.rotation = Quaternion.Slerp(turn, lying, lie);
+            bunk.Step(asleep, Quaternion.Euler(pitch, yaw, 0f), dt);
+            velocity = Vector3.zero; sprinting = false; LookDelta = Vector2.zero; jumpBuffer = 0f;
+            if (bunk.Active) { PlaceCamera(); return; }
+            yaw = bodyYaw = bunk.EndHeading; pitch = 0f; moveBlend = sprintBlend = landDip = cameraDip = 0f;
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            neck.localRotation = Quaternion.identity; neck.localPosition = new Vector3(0f, NeckHeight, 0f);
+            relockFrames = 2;
+            PlaceCamera();
         }
 
         private static float Smooth(float t) { return t * t * (3f - 2f * t); }
@@ -687,6 +681,7 @@ namespace MarsSurvival.Interaction
         public void RestoreMissionPose(Vector3 position, float heading)
         {
             if (driving) LeaveVehicle(position, heading);
+            if (InBunk) bunk.End();
             transform.position = position;
             yaw = bodyYaw = heading; pitch = 0; velocity = Vector3.zero; grounded = true;
             transform.rotation = Quaternion.Euler(0f, bodyYaw, 0f);
