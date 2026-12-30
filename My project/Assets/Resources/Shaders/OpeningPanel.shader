@@ -44,21 +44,28 @@ Shader "Mars/Opening Panel"
                 return at * (1 - _Move.z * nearness) + _Move.xy * nearness / lens;
             }
             float2 UV(float2 at) { return at * 0.5 + 0.5; }
+            // How near the picture is, seen at "at": step away from the camera until its depth is met, then close in.
+            float Meet(sampler2D depth, float4 channel, float2 at, float most)
+            {
+                float d = most, over = most;
+                [loop] for (int k = 1; k <= 20; k++)
+                {
+                    if (dot(tex2Dlod(depth, float4(UV(From(at, d)), 0, 0)), channel) * most >= d) break;
+                    over = d; d = most * (1 - k / 20.0);
+                }
+                for (int r = 0; r < 5; r++)
+                {
+                    float mid = 0.5 * (d + over);
+                    if (dot(tex2Dlod(depth, float4(UV(From(at, mid)), 0, 0)), channel) * most >= mid) d = mid; else over = mid;
+                }
+                return d;
+            }
 
             float4 Frag(V i) : SV_Target
             {
                 float2 uv = _Window.xy + i.uv * _Window.zw, at = uv * 2 - 1;
-                // Far layer: step away from the camera until the picture's own depth is met.
-                float most = 1 / _Range.x, d = most, last = most, stepSize = most / 14;
-                float2 hit = From(at, 0);
-                [loop] for (int k = 0; k < 15; k++)
-                {
-                    d = max(0, most - k * stepSize);
-                    float found = tex2Dlod(_MainTex, float4(UV(From(at, d)), 0, 0)).a * most;
-                    if (found >= d - 1e-5) { d = lerp(d, min(last, max(d, found)), 0.5); break; }
-                    last = d;
-                }
-                for (int r = 0; r < 2; r++) { float found = tex2Dlod(_MainTex, float4(UV(From(at, d)), 0, 0)).a * most; d = clamp(found, d - stepSize, d + stepSize); }
+                // The depths are smooth (make_opening_panels.py), so there is one clear place to find in each layer.
+                float d = Meet(_MainTex, float4(0, 0, 0, 1), at, 1 / _Range.x);
                 float4 far = tex2Dlod(_MainTex, float4(UV(From(at, d)), 0, 0));
                 float3 c = far.rgb;
 
@@ -75,9 +82,7 @@ Shader "Mars/Opening Panel"
                 }
                 if (_Range.w > 0)
                 {
-                    float n = 1 / _Range.y, e = n;
-                    float2 s = at;
-                    for (int j = 0; j < 4; j++) { s = From(at, e); e = tex2Dlod(_NearDepth, float4(UV(s), 0, 0)).r * n; }
+                    float2 s = From(at, Meet(_NearDepth, float4(1, 0, 0, 0), at, 1 / _Range.y));
                     float4 near = tex2Dlod(_Near, float4(UV(s), 0, 0));
                     c = lerp(c, near.rgb, near.a);
                 }

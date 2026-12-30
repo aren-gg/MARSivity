@@ -19,7 +19,7 @@ namespace MarsSurvival.Opening
     ///
     /// Loading stops the whole program for moments at a time, so the panels are paced round it: a panel opens and
     /// drifts, everything comes gently to rest, and only while nothing moves is the next piece of work done
-    /// (<see cref="Work"/>). Once all of it is done the panel on show finishes and the title follows.
+    /// (<see cref="Work"/>). Once all of it is done the rest of the panels follow briskly, and then the title.
     ///
     /// Runs in Assets/Scenes/Opening.unity, the first scene of a built game. Opening Mars.unity directly skips it.
     /// With "Camera Effects" off the panels only fade, and nothing drifts.
@@ -32,7 +32,7 @@ namespace MarsSurvival.Opening
         public static bool Moving { get; private set; }
 
         private const string World = "Assets/Scenes/Mars.unity";
-        private const float WipeSeconds = 0.70f, LeadSeconds = 0.50f, BeatSeconds = 1.30f;   // a panel opens; from the first of a pair to the second; until everything rests
+        private const float WipeSeconds = 0.70f, LeadSeconds = 0.50f, BeatSeconds = 1.30f, BriskSeconds = 1.05f;   // a panel opens; from the first of a pair to the second; until everything rests; and once all is loaded
         private const float SettleSeconds = 0.22f;                      // coming to rest before a piece of work, and off again
         private const float HoldSeconds = 1.8f;                         // the longest stillness before something moves again, if the work allows
         private const float Margin = 36f, Gutter = 14f, Corner = 10f;   // reference pixels
@@ -65,10 +65,10 @@ namespace MarsSurvival.Opening
         private readonly Panel[] panels =
         {
             new Panel { name = "base", page = 0, place = new Rect(0f, 0.36f, 0.64f, 0.64f), wipe = Vector2.right, focus = new Vector2(0.55f, 0.52f), from = new Vector3(-0.55f, 0f, 0f), to = new Vector3(0.45f, 0.05f, 0.6f), haze = 0.22f, dust = 0.8f, outdoors = true, leads = true, words = "Mars. This is home." },
-            new Panel { name = "airlock", page = 0, place = new Rect(0f, 0f, 0.64f, 0.36f), wipe = Vector2.right, focus = new Vector2(0.5f, 0.5f), from = new Vector3(-0.16f, 0f, 0f), to = new Vector3(0.14f, 0f, 0.3f), haze = 0.10f, dust = 0.5f, outdoors = true },
+            new Panel { name = "airlock", page = 0, place = new Rect(0f, 0f, 0.64f, 0.36f), wipe = Vector2.right, focus = new Vector2(0.5f, 0.5f), from = new Vector3(-0.10f, 0f, 0f), to = new Vector3(0.08f, 0f, 0.3f), haze = 0.10f, dust = 0.5f, outdoors = true },
             new Panel { name = "hub", page = 0, place = new Rect(0.64f, 0f, 0.36f, 1f), wipe = Vector2.up, focus = new Vector2(0.5f, 0.55f), from = new Vector3(0f, -0.16f, 0f), to = new Vector3(0.05f, 0.16f, 0.12f), haze = 0.06f, dust = 0.25f },
-            new Panel { name = "greenhouse", page = 1, place = new Rect(0f, 0f, 0.40f, 1f), wipe = Vector2.up, focus = new Vector2(0.5f, 0.5f), from = new Vector3(-0.07f, -0.05f, 0f), to = new Vector3(0.07f, 0.05f, 0.10f), haze = 0.08f, dust = 0.25f, leads = true, words = "Grow your food." },
-            new Panel { name = "rover", page = 1, place = new Rect(0.40f, 0.38f, 0.60f, 0.62f), wipe = Vector2.right, focus = new Vector2(0.5f, 0.5f), from = new Vector3(-0.32f, 0f, 0f), to = new Vector3(0.30f, 0f, 0.35f), haze = 0.20f, dust = 1f, outdoors = true, words = "Explore." },
+            new Panel { name = "greenhouse", page = 1, place = new Rect(0f, 0f, 0.40f, 1f), wipe = Vector2.up, focus = new Vector2(0.5f, 0.5f), from = new Vector3(-0.05f, -0.03f, 0f), to = new Vector3(0.05f, 0.03f, 0.10f), haze = 0.08f, dust = 0.25f, leads = true, words = "Grow your food." },
+            new Panel { name = "rover", page = 1, place = new Rect(0.40f, 0.38f, 0.60f, 0.62f), wipe = Vector2.right, focus = new Vector2(0.5f, 0.5f), from = new Vector3(-0.10f, 0f, 0f), to = new Vector3(0.09f, 0f, 0.45f), haze = 0.20f, dust = 1f, outdoors = true, words = "Explore." },
             new Panel { name = "bunk", page = 1, place = new Rect(0.40f, 0f, 0.36f, 0.38f), wipe = Vector2.right, focus = new Vector2(0.5f, 0.5f), from = new Vector3(-0.06f, 0f, 0f), to = new Vector3(0.05f, 0.01f, 0.08f), haze = 0.05f, dust = 0.15f, words = "Rest." },
         };
         private static readonly Rect Window = new Rect(0.76f, 0f, 0.24f, 0.38f);   // page two's last panel: the game
@@ -129,11 +129,11 @@ namespace MarsSurvival.Opening
                 if (next > 0 && panels[next].page != panels[shown].page) yield return Turn();
                 shown = next;
                 if (panels[next].leads) { yield return Pass(LeadSeconds); if (!skipped) shown++; }      // its neighbour follows on its heels
-                yield return Pass(BeatSeconds);
-                if (ready || skipped) break;
-                if (!skipped) hint.alpha = 1f;   // a key ends the pictures: the rest of the loading is done in one go
+                yield return Pass(ready ? BriskSeconds : BeatSeconds);
+                if (skipped) break;              // every place is shown, however fast the computer: only a key ends the pictures
+                hint.alpha = 1f;                 // (the rest of the loading is then done in one go)
                 yield return Rest();
-                if (ready || skipped) break;
+                if (skipped) break;
             }
             hint.alpha = 0f;
             // The first start after installing takes longest: there everything has to be prepared for this computer.

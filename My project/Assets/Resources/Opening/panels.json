@@ -3,8 +3,8 @@
   {
    "name": "airlock",
    "view": 40.0,
-   "split": 6.0,
-   "nearest": 2.046,
+   "split": 4.7,
+   "nearest": 2.037,
    "width": 1536,
    "height": 448
   },
@@ -12,7 +12,7 @@
    "name": "base",
    "view": 36.0,
    "split": 14.0,
-   "nearest": 4.387,
+   "nearest": 4.388,
    "width": 1536,
    "height": 800
   },
@@ -20,15 +20,15 @@
    "name": "bunk",
    "view": 50.0,
    "split": 1.9,
-   "nearest": 0.865,
+   "nearest": 0.866,
    "width": 1024,
    "height": 576
   },
   {
    "name": "greenhouse",
    "view": 50.0,
-   "split": 1.8,
-   "nearest": 1.123,
+   "split": 3.7,
+   "nearest": 1.141,
    "width": 832,
    "height": 1152
   },
@@ -43,8 +43,8 @@
   {
    "name": "rover",
    "view": 46.0,
-   "split": 6.0,
-   "nearest": 1.629,
+   "split": 14.0,
+   "nearest": 1.634,
    "width": 1536,
    "height": 864
   }

@@ -41,6 +41,19 @@ def spread(values, weight, rounds):
     return values * weight[..., None] + up * (1 - weight[..., None])
 
 
+def eased(depth, wide, soft):
+    """Nearness grown past every outline and then smoothed, so the slope from near to far lies in what is behind and the
+    outline itself moves in one piece. With a cliff right on the outline the moving panel shows it several times over."""
+    p = np.pad(depth, wide, mode="edge")
+    for _ in range(wide):
+        p[1:-1] = np.maximum(np.maximum(p[:-2], p[2:]), p[1:-1]); p[:, 1:-1] = np.maximum(np.maximum(p[:, :-2], p[:, 2:]), p[:, 1:-1])
+    p = p[wide:-wide, wide:-wide]
+    reach = soft * 3; k = np.exp(-0.5 * (np.arange(-reach, reach + 1) / soft) ** 2); k /= k.sum()
+    p = np.pad(p, reach, mode="edge")
+    p = sum(w * p[i:p.shape[0] - 2 * reach + i] for i, w in enumerate(k))
+    return sum(w * p[:, i:p.shape[1] - 2 * reach + i] for i, w in enumerate(k))
+
+
 def picture(rgb, alpha, path):
     a = np.dstack([np.clip(rgb, 0, 1), np.clip(alpha, 0, 1)])
     Image.fromarray((a * 255 + 0.5).astype(np.uint8), "RGBA").save(path)
@@ -64,14 +77,15 @@ def main():
         cover = np.clip((near_d * split - 0.90) / 0.05, 0, 1)                   # nearer than the split, and a little beyond: the two overlap
         # Far: colour and nearness.
         far = np.stack([shrink(far[..., c]) for c in range(3)], -1)
-        picture(far, shrink(np.clip(far_d * split, 0, 1)), OUT / f"{name}_far.png")
+        picture(far, eased(shrink(np.clip(far_d * split, 0, 1)), 10, 5), OUT / f"{name}_far.png")
         # Near: colour bled outwards so its edges carry no background.
-        solid = (cover > 0.98).astype(np.float32)
+        solid = (cover > 0.02).astype(np.float32)
         nearest = float(np.percentile(near_d[solid > 0], 99.5)) if solid.sum() > 50 else 1 / split
         bled = spread(np.dstack([every, near_d / nearest]), solid, 9)
         alpha = shrink(cover)
         picture(np.stack([shrink(bled[..., c]) for c in range(3)], -1), alpha, OUT / f"{name}_near.png")
-        d = Image.fromarray((np.clip(shrink(bled[..., 3]), 0, 1) * 255).astype(np.uint8), "L").resize((w // 4, h // 4), Image.BOX).filter(ImageFilter.GaussianBlur(1))
+        d = eased(shrink(shrink(shrink(np.clip(bled[..., 3], 0, 1)))), 3, 2)
+        d = Image.fromarray((d * 255 + 0.5).astype(np.uint8), "L")
         d.save(OUT / f"{name}_near_depth.png")
         panels[name] = dict(name=name, view=fov, split=split, nearest=round(1 / nearest, 3), width=w, height=h)
         print(name, "split", split, "nearest", round(1 / nearest, 2), "m, foreground covers", round(float(alpha.mean()) * 100), "%")
