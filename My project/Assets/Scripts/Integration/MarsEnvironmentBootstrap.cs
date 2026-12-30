@@ -19,8 +19,8 @@ namespace MarsSurvival.Integration
     {
         private const string WeatherPrefabPath = "Assets/MarsWeather/Prefabs/MarsWeather.prefab";
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void Install()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void Install()
         {
             MarsTerrain terrain = Object.FindObjectOfType<MarsTerrain>();
             if (terrain == null || Object.FindObjectOfType<MarsDayNightCycle>() != null) return;

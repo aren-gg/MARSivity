@@ -1,0 +1,8 @@
+# The opening's pictures (OpeningPanelCamera). Outpost metres, the airlock is at +z; a height with g is above the ground there.
+# name  camera x y z   looks at x y z   view angle  hour  split (m)  width height  props
+base        -19 g1.0 48      -5 4.6 0         36  6.8   14   1536 800
+airlock     -3.6 g0.9 22.6    2.0 1.75 14.5   40  7.4   4.7   1536 448
+hub          0.3 0.8 5.2     -0.2 2.5 -0.6    62  9     2.2  768 1152  wait
+greenhouse   1.0 1.5 -15.6    2.4 1.0 -11.5   50  11    3.7  832 1152
+rover       45.5 g0.5 25     40.6 2.0 16      46  16.8  14   1536 864  rover:43/16/35
+bunk       -13.55 1.15 1.75 -15.3 0.92 3.45   50  21.5  1.9  1024 576

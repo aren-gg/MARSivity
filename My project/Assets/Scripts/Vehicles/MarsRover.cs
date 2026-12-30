@@ -99,8 +99,8 @@ namespace MarsSurvival.Vehicles
         private readonly RaycastHit[] hits = new RaycastHit[8];
         private readonly Collider[] overlaps = new Collider[16];
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void AddToTerrainScene()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void AddToTerrainScene()
         {
             if (FindObjectOfType<MarsRover>() != null) return;
             if (FindObjectOfType<MarsTerrain>() == null) return;

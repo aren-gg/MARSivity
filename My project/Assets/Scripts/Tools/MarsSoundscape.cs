@@ -55,8 +55,8 @@ namespace MarsSurvival.Tools
         public int Voices { get { return voices.Count; } }
         public IEnumerable<AudioClip> Clips { get { return clips.Values; } }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void Install()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void Install()
         {
             if (FindObjectOfType<MarsTerrain>() != null) new GameObject("Soundscape").AddComponent<MarsSoundscape>();
         }

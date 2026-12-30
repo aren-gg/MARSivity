@@ -26,6 +26,12 @@ namespace MarsSurvival.UI
     {
         /// <summary>True while the home screen owns the camera and the player should wait.</summary>
         public static bool IsOpen { get; private set; }
+        /// <summary>
+        /// True while the opening's panels are in front (MarsOpening): only the view of the base is shown. Let go, the
+        /// title and the buttons arrive over that view, without the usual fade from dark.
+        /// </summary>
+        public static bool Curtain { get; set; }
+        private bool behindCurtain;
 
         [Header("Text")]
         [Tooltip("Marsivity: Mars + immersivity. The first part is drawn in white, the second in orange.")]
@@ -99,10 +105,11 @@ namespace MarsSurvival.UI
         private static void ResetStatics()
         {
             IsOpen = false;
+            Curtain = false;
         }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void AddToTerrainScene()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void AddToTerrainScene()
         {
             if (FindObjectOfType<MarsHomeScreen>() != null) return;
             if (FindObjectOfType<MarsTerrain>() == null || Camera.main == null) return;
@@ -220,6 +227,15 @@ namespace MarsSurvival.UI
 
         private void Update()
         {
+            if (Curtain && state == State.Open)
+            {
+                behindCurtain = true;
+                openedAt = Time.unscaledTime;
+                menuCanvas.SetActive(false);
+                fade.color = WithAlpha(MarsTrainer.UI.UiTheme.Ink, 0f);
+                return;
+            }
+            if (behindCurtain && state == State.Open && !menuCanvas.activeSelf) menuCanvas.SetActive(true);
             float now = Time.unscaledTime - openedAt;
             float dt = Time.unscaledDeltaTime;
 
@@ -230,7 +246,7 @@ namespace MarsSurvival.UI
             if (state == State.Open)
             {
                 // Fade in from deep purple, then slide the menu items in one after another.
-                fade.color = WithAlpha(MarsTrainer.UI.UiTheme.Ink, 1f - Smooth(now / 1.2f));
+                fade.color = WithAlpha(MarsTrainer.UI.UiTheme.Ink, behindCurtain ? 0f : 1f - Smooth(now / 1.2f));
                 for (int i = 0; i < reveals.Count; i++)
                 {
                     float t = Smooth(Mathf.Clamp01((now - reveals[i].delay) / 0.7f));

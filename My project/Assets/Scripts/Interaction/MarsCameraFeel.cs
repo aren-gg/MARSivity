@@ -41,8 +41,8 @@ namespace MarsSurvival.Interaction
         /// <summary>A knock, 0 to 1. Several add up.</summary>
         public static void Shake(float strength) { if (instance != null) instance.knock = Mathf.Min(1f, instance.knock + strength); }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void Install()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void Install()
         {
             if (FindObjectOfType<MarsSurvival.World.MarsTerrain>() != null) new GameObject("Camera feel").AddComponent<MarsCameraFeel>();
         }

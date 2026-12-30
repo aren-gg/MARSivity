@@ -29,7 +29,7 @@ namespace MarsSurvival.Gameplay
         /// <summary>Game seconds per real second (MissionSettings.TimeScale; the QA run slows it to 1).</summary>
         public double ClockScale { get; set; } = MissionSettings.TimeScale;
         public bool IsRunning { get { return Simulation != null && Simulation.IsRunning; } }
-        public bool InputBlocked { get { return !IsRunning || Paused || ShopOpen || Simulation.Asleep; } }
+        public bool InputBlocked { get { return !IsRunning || Paused || ShopOpen || Simulation.Asleep || (player != null && player.InBunk); } }
         private MarsTerrain terrain;
         private MarsOutpost outpost;
         private MarsAstronautPlayer player;
@@ -46,8 +46,8 @@ namespace MarsSurvival.Gameplay
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { Instance = null; }
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void Bootstrap()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void Bootstrap()
         {
             if (FindObjectOfType<MarsTerrain>() != null && FindObjectOfType<MarsMissionController>() == null)
                 new GameObject("Mission Control").AddComponent<MarsMissionController>();
@@ -98,7 +98,7 @@ namespace MarsSurvival.Gameplay
             // One sol lasts about 15 real minutes; asleep, time runs fast until 07:00.
             bool asleep = Simulation.Asleep;
             // Asleep: run to just past the wake time (steps under 1 s are skipped, so overshoot by one).
-            if (asleep && Time.unscaledTime - sleptAt < SettleSeconds) return;   // still climbing in
+            if (asleep && !player.SoundAsleep && (settling += Time.unscaledDeltaTime) < SettleSeconds) return;   // still going to bed
             pendingTime = asleep ? s.sleepUntil - s.elapsedSeconds + 1 : pendingTime + Time.unscaledDeltaTime * ClockScale;
             int budget = asleep ? 1000 : 10;
             for (int i = 0; i < budget && IsRunning && pendingTime >= 1; i++)
@@ -155,8 +155,8 @@ namespace MarsSurvival.Gameplay
             Simulation.Command(action, target, Context, out reason); Notice = reason;
         }
         /// <summary>Sleep in a bunk: time runs fast to 07:00 next morning (needs keep ticking, plants keep growing).</summary>
-        public void Sleep() { Execute("sleep"); pendingTime = 0; sleptAt = Time.unscaledTime; }
-        private float sleptAt = -99f;
+        public void Sleep() { Execute("sleep"); pendingTime = 0; settling = 0f; }
+        private float settling;
         /// <summary>Gets out of bed now (Space while asleep): the night ends where it is.</summary>
         public void Wake()
         {
@@ -164,8 +164,11 @@ namespace MarsSurvival.Gameplay
             Simulation.State.sleepUntil = 0; pendingTime = 0;
             Notice = "You got up early.";
         }
-        /// <summary>Real seconds the night waits before running fast, so you see the astronaut get into the bunk and lie down.</summary>
-        public const float SettleSeconds = 4f;
+        /// <summary>
+        /// The night runs once the astronaut's eyes have shut (<see cref="MarsAstronautPlayer.SoundAsleep"/>, about ten
+        /// seconds after E). This is the longest it waits for that.
+        /// </summary>
+        public const float SettleSeconds = 15f;
         public void Restart() { NewMission(); }
         /// <summary>Moves the mission start so sol 1 begins at 07:00 local time at the outpost.</summary>
         private void StartAtMorning()

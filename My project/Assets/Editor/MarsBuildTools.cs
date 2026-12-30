@@ -45,7 +45,7 @@ public static class MarsBuildTools
     public static void Build()
     {
         Directory.CreateDirectory(Folder);
-        const string scenePath = "Assets/Scenes/Mars.unity";
+        const string scenePath = "Assets/Scenes/Mars.unity", openingPath = "Assets/Scenes/Opening.unity";   // the opening comes first and loads the other
         var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByPath(scenePath);
         if (!scene.isLoaded) scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
         bool hasWeather = false;
@@ -59,10 +59,10 @@ public static class MarsBuildTools
             EditorSceneManager.MarkSceneDirty(scene);
         }
         EditorSceneManager.SaveScene(scene);
-        EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(scenePath, true) };
+        EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(openingPath, true), new EditorBuildSettingsScene(scenePath, true) };
         var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
         {
-            scenes = new[] { scenePath }, locationPathName = Path.Combine(Folder, "MarsOutpost/MarsOutpost.exe"),
+            scenes = new[] { openingPath, scenePath }, locationPathName = Path.Combine(Folder, "MarsOutpost/MarsOutpost.exe"),
             target = BuildTarget.StandaloneWindows64, options = BuildOptions.Development
         });
         File.WriteAllText(Path.Combine(Folder, "build-result.txt"), report.summary.result + "\nErrors: " + report.summary.totalErrors + "\nBytes: " + report.summary.totalSize);
