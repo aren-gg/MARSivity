@@ -111,8 +111,8 @@ namespace MarsSurvival.Interaction
         private readonly Collider[] overlaps = new Collider[16];
         private bool started;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void AddToTerrainScene()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void AddToTerrainScene()
         {
             if (FindObjectOfType<MarsAstronautPlayer>() != null) return;
             if (FindObjectOfType<MarsTerrain>() == null || Camera.main == null) return;

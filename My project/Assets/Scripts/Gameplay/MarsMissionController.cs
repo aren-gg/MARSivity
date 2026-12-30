@@ -46,8 +46,8 @@ namespace MarsSurvival.Gameplay
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { Instance = null; }
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void Bootstrap()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void Bootstrap()
         {
             if (FindObjectOfType<MarsTerrain>() != null && FindObjectOfType<MarsMissionController>() == null)
                 new GameObject("Mission Control").AddComponent<MarsMissionController>();

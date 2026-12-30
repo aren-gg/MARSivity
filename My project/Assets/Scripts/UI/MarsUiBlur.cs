@@ -23,8 +23,8 @@ namespace MarsSurvival.UI
             renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing;
         }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void Begin()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void Begin()
         {
             Shader.SetGlobalFloat(On, 0f);
             RenderPipelineManager.beginCameraRendering -= Add;
