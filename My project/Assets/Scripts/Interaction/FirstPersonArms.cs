@@ -85,7 +85,6 @@ namespace MarsSurvival.Interaction
             // Where the fist is and which way the thumb end of the handle points, view space.
             public Vector3 heldPalm, heldThumb;
             public float heldCurl, hold;
-            public Vector3 knuckles;                                // which way the fingers set off round the handle, or zero: in line with the forearm
             public bool held;
             // Reaching for something.
             public Vector3 goal, aim;
@@ -216,11 +215,7 @@ namespace MarsSurvival.Interaction
             Arm arm = rightHand ? right : left;
             arm.held = true;
             arm.heldPalm = InModel(at); arm.heldThumb = transform.InverseTransformDirection(thumb).normalized; arm.heldCurl = curl;
-            arm.knuckles = Vector3.zero;
         }
-
-        /// <summary>After <see cref="Hold"/>, for a handle nearly in line with the forearm: which way round it the hand sits (view space).</summary>
-        internal void Knuckles(bool rightHand, Vector3 toward) { (rightHand ? right : left).knuckles = toward; }
 
         /// <summary>Reaches for a point in the world with a free hand, the nearer one if both are, and comes back.</summary>
         public void Reach(Vector3 at, Touch touch)
@@ -400,13 +395,10 @@ namespace MarsSurvival.Interaction
             Vector3 out0 = Vector3.right * s;                       // rest: the arm straight out, the thumb ahead, the palm down
             Vector3 elbow = shoulder + (hint - shoulder).normalized * a, wrist = palm, along = Vector3.forward;
             Quaternion hand = Quaternion.identity;
-            float told = arm.knuckles == Vector3.zero ? 0f : Smooth(arm.hold);
             for (int pass = 0; pass < 3; pass++)
             {
                 // The hand lies in line with the forearm, as far as the handle lets it.
                 along = Vector3.ProjectOnPlane((palm - elbow).normalized, thumb);
-                // A handle that runs along the forearm (the torch) says nothing about that, so its tool does.
-                if (told > 0f) along = Vector3.Slerp(along.normalized, Vector3.ProjectOnPlane(arm.knuckles, thumb).normalized, told);
                 if (along.sqrMagnitude < 1e-6f) along = Vector3.ProjectOnPlane(Vector3.forward, thumb);
                 hand = Quaternion.LookRotation(along, thumb) * Quaternion.Inverse(Quaternion.LookRotation(out0, Vector3.forward));
                 wrist = palm - hand * (out0 * PalmAlong + Vector3.down * PalmDown);

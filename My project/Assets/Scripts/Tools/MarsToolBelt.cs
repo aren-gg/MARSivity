@@ -718,11 +718,10 @@ namespace MarsSurvival.Tools
             }
             else if (arms != null)
             {
-                arms.Hold(true, pivot.position, model.TransformDirection(tool.Thumb), 1f);
-                // These handles run nearly along the forearm, which leaves the way round them open: the palm goes under and the
-                // fingers close over the top. Told from the tool, so the grip stays the same as it tips.
-                if (tool is WorkLamp || tool is HydroSprayer)
-                    arms.Knuckles(true, arms.transform.InverseTransformDirection(pivot.TransformDirection(new Vector3(-1f, 0.5f, 0f))));
+                // The lamp's and the can's handles run nearly along the forearm, so they lie slantwise across the palm: the thumb
+                // on top, the palm inward and the knuckles outward.
+                Vector3 thumb = tool is WorkLamp || tool is HydroSprayer ? pivot.TransformDirection(new Vector3(0.25f, 0.9f, 0.4f)) : model.TransformDirection(tool.Thumb);
+                arms.Hold(true, pivot.position, thumb, 1f);
                 if (tool.SecondGrip.HasValue) arms.Hold(false, model.TransformPoint(tool.SecondGrip.Value), model.TransformDirection(tool.SecondThumb), 0.95f);
             }
         }
