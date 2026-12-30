@@ -2,6 +2,10 @@
 
 **Survive on Mars. Grow your dinner. Drive the rover.**
 
+### [⬇ Download Marsivity for Mac](https://github.com/aren-gg/MARSivity/releases/latest/download/Marsivity-Mac.zip)
+
+Free, about 145 MB. [How to play](#how-to-play)
+
 Marsivity is a first-person game about living at a small base on Mars. You wake up with a few lettuce seeds, some coins and a rover in the garage. Everything after that is up to you.
 
 We made it for the [NASA Space Apps Challenge 2026](https://www.spaceappschallenge.org/2026/challenges/junior-astronaut-mission-trainer/), and the ground you walk on is a real place: Gale Crater, where NASA's Curiosity rover landed, rebuilt at full size from real elevation data.
@@ -42,11 +46,12 @@ New to games? The goal at the top left always tells you what to do next.
 
 ## How to play
 
-You'll need [Unity](https://unity.com/download), which is free for personal use, with version **2022.3.62f3** installed.
+1. [Download the game for Mac](https://github.com/aren-gg/MARSivity/releases/latest/download/Marsivity-Mac.zip) and double-click the zip to open it.
+2. Open **Marsivity**.
+3. If your Mac blocks it, go to **System Settings > Privacy & Security** and click **Open Anyway**. You only need to do this once.
+4. Press **Play**, then follow the goal at the top left.
 
-1. Download this project: press the green **Code** button, then **Download ZIP**, and unzip it.
-2. In Unity Hub, open the `My project` folder. The first time can take 10 minutes or more.
-3. Open `Assets/Scenes/Mars.unity` and press **Play** ▶.
+You'll need a keyboard and mouse.
 
 | Key | What it does |
 | --- | --- |
@@ -56,6 +61,14 @@ You'll need [Unity](https://unity.com/download), which is free for personal use,
 | **Click** | Use the tool in your hand |
 | **1–6** | Switch tools |
 | **Esc** | Menu, goals and all the controls |
+
+### On Windows, or want to look inside?
+
+There's no Windows download yet, but you can run the game in [Unity](https://unity.com/download), which is free for personal use. Install version **2022.3.62f3**.
+
+1. Press the green **Code** button, then **Download ZIP**, and unzip it.
+2. In Unity Hub, open the `My project` folder. The first time can take 10 minutes or more.
+3. Open `Assets/Scenes/Opening.unity` and press **Play** ▶.
 
 ## What's real?
 
