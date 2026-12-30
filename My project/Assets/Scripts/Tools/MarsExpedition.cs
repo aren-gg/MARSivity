@@ -60,8 +60,8 @@ namespace MarsSurvival.Tools
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { Instance = null; }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void Install()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void Install()
         {
             if (FindObjectOfType<MarsExpedition>() != null) return;
             if (FindObjectOfType<MarsTerrain>() == null) return;

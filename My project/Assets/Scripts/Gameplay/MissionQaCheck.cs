@@ -631,24 +631,35 @@ namespace MarsSurvival.Gameplay
             ShotWithUi("screen_bunk");
             s.astronaut.food = s.astronaut.water = 100;
             yield return new WaitForSecondsRealtime(1.5f); // let the clock take a live step after the scripted ones
+            Vector3 stoodAt = player.transform.position;
             mission.Sleep();
             Check(sim.Asleep && mission.InputBlocked, "The bunk puts the astronaut to sleep", mission.Notice);
             yield return new WaitForSecondsRealtime(1.1f);
             Shot("sleep_getting_in");
             yield return new WaitForSecondsRealtime(0.8f);
             Shot("sleep_on_edge");
-            yield return new WaitForSecondsRealtime(1.4f);
+            // Lying down takes about four and a half seconds from pressing E; the night only starts later, once it is dark.
+            float limit = Time.realtimeSinceStartup + 8;
+            while (player.Posture.up.y > 0.15f && Time.realtimeSinceStartup < limit) yield return null;
+            yield return new WaitForSecondsRealtime(0.3f);
             Shot("sleep_lying");
             Transform sleeper = player.Posture;
             Check(Mathf.Abs(Vector3.Dot(sleeper.up, Vector3.up)) < 0.3f && MarsOutpostBuilder.Storage.Contains(outpost.transform.InverseTransformPoint(sleeper.position).x, outpost.transform.InverseTransformPoint(sleeper.position).z),
                 "Asleep, the astronaut lies in the crew bunk", sleeper.up.ToString("F2"));
             mission.Wake();
+            Check(!sim.Asleep && player.InBunk && mission.InputBlocked, "The keys wait until you are out of the bunk", mission.Notice);
+            limit = Time.realtimeSinceStartup + 8;
+            while (player.InBunk && Time.realtimeSinceStartup < limit) yield return null;
             Check(!sim.Asleep && !mission.InputBlocked, "Jumping gets you out of bed", mission.Notice);
+            Check(Vector3.Distance(player.transform.position, stoodAt) < 0.05f && player.Posture.localPosition.sqrMagnitude < 1e-4f && player.ViewCamera.transform.up.y > 0.99f,
+                "Out of bed, you stand where you stood", Vector3.Distance(player.transform.position, stoodAt).ToString("F2") + " m, up " + player.ViewCamera.transform.up.y.ToString("F2"));
             mission.Sleep();
-            float limit = Time.realtimeSinceStartup + 20;
+            limit = Time.realtimeSinceStartup + 20;
             while (sim.Asleep && Time.realtimeSinceStartup < limit) yield return null;
             double hour = mission.Environment.localHour;
             Check(!sim.Asleep && hour > 6.8 && hour < 7.5, "Sleep ends at 07:00", hour.ToString("0.00"));
+            limit = Time.realtimeSinceStartup + 10;
+            while (player.InBunk && Time.realtimeSinceStartup < limit) yield return null;
             Check(s.phase == MissionPhase.Running, "Astronaut still alive after the garden loop", s.endingReason);
         }
 

@@ -66,8 +66,8 @@ namespace MarsSurvival.Base
         private bool placed;
         private GUIStyle labelStyle;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void AddToTerrainScene()
+        /// <summary>Run by MarsWorldStart each time a scene with a MarsTerrain loads.</summary>
+        internal static void AddToTerrainScene()
         {
             if (FindObjectOfType<MarsOutpost>() != null) return;
             if (FindObjectOfType<MarsTerrain>() == null) return;
